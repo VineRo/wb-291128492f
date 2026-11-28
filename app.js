@@ -9,6 +9,7 @@ let currentLang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "zh";
 const tr = (zh, en) => (currentLang === "en" ? en : zh);
 
 const SHORT_TAB_NAMES = {
+  tw_open: "開盤戰情",
   taiwan: "台灣焦點",
   economy: "國際經濟",
   markets: "金融市場",
@@ -18,8 +19,13 @@ const SHORT_TAB_NAMES = {
   industry: "產業深水區",
   radar: "前瞻雷達",
   weekly: "本週回顧",
+  thesis: "投資核心",
+  filings: "一手證據",
+  supply_chain: "供應鏈格局",
+  risks: "風險與指標",
 };
 const SHORT_TAB_NAMES_EN = {
+  tw_open: "TW Open",
   taiwan: "Taiwan",
   economy: "Economy",
   markets: "Markets",
@@ -29,6 +35,10 @@ const SHORT_TAB_NAMES_EN = {
   industry: "Deep Dive",
   radar: "Radar",
   weekly: "Weekly",
+  thesis: "Thesis",
+  filings: "Filings",
+  supply_chain: "Supply Chain",
+  risks: "Risks",
 };
 function tabShortName(id, fallback) {
   return currentLang === "en"
@@ -79,7 +89,7 @@ function getLocalizedReport(report) {
     sections: mergedSections,
   };
 }
-const TAB_ORDER = ["taiwan", "economy", "markets", "politics", "finance", "tech", "industry", "radar"];
+const TAB_ORDER = ["tw_open", "taiwan", "economy", "markets", "politics", "finance", "tech", "industry", "radar", "thesis", "filings", "supply_chain", "risks"];
 function orderedSections(report) {
   return [...(report?.sections || [])].sort((a, b) => {
     const ia = TAB_ORDER.indexOf(a.id);
@@ -512,9 +522,9 @@ function buildTabs(report) {
 
 function renderTabBar() {
   const tabbar = document.getElementById("tabbar");
-  const date = currentReport?.date;
+  const readId = currentReport?.issue_key || currentReport?.date;
   tabbar.innerHTML = currentTabs.map((t) => {
-    const read = t.id !== "overview" && isTabRead(date, t.id);
+    const read = t.id !== "overview" && isTabRead(readId, t.id);
     return `
       <button
         class="tab-btn ${t.id === activeTabId ? "active" : ""}"
@@ -563,7 +573,7 @@ function renderOverview(report) {
     <div class="audio-bar">
       <div class="audio-top">
         <div class="audio-info">
-          <span class="audio-title">🎧 ${tr("晨間主播語音重點播報", "Anchor Audio Briefing")}</span>
+          <span class="audio-title">🎧 ${report.issue_type === "deepdive" ? tr("深度專題雙語主播播報", "Deep Dive Audio Podcast") : tr("晨間主播語音重點播報", "Anchor Audio Briefing")}</span>
           <span class="audio-status" id="audioStatus">${isSpeaking ? tr(`神經網路主播播報中（${speechRate}x）`, `Neural anchor playing (${speechRate}x)`) : (report.audio_file ? tr("台灣神經網路主播 · 本機加密解密播放", "Neural Anchor · Decrypted Locally") : tr("本機語音合成", "Local Speech Synthesis"))}</span>
         </div>
         <div class="audio-actions">
@@ -657,13 +667,13 @@ function renderOverview(report) {
          <div class="topic-grid">
            ${orderedSections(report).map((s) => `
              <button class="topic-jump" data-jump="${esc(s.id)}">
-               <span class="topic-jump-name">${esc(tabShortName(s.id, s.name))}${isTabRead(report.date, s.id) ? " ✓" : ""}</span>
+               <span class="topic-jump-name">${esc(tabShortName(s.id, s.name))}${isTabRead(report.issue_key || report.date, s.id) ? " ✓" : ""}</span>
                <span class="topic-jump-meta">${(s.items || []).length} ${tr("則深度分析 →", "stories →")}</span>
              </button>
            `).join("")}
            ${report.weekly_recap ? `
              <button class="topic-jump" data-jump="weekly">
-               <span class="topic-jump-name">${tr("本週回顧", "Weekly Recap")}${isTabRead(report.date, "weekly") ? " ✓" : ""}</span>
+               <span class="topic-jump-name">${tr("本週回顧", "Weekly Recap")}${isTabRead(report.issue_key || report.date, "weekly") ? " ✓" : ""}</span>
                <span class="topic-jump-meta">${tr("週日特別整理 →", "Sunday Special →")}</span>
              </button>
            ` : ""}
@@ -701,7 +711,7 @@ function renderOverview(report) {
     ${renderMissingTodayBanner(report)}
     ${missingEnBanner}
     <div class="masthead">
-      <div class="issue-meta">DAILY WORLD BRIEF · ${esc(report.date)}</div>
+      <div class="issue-meta">${report.issue_type === "deepdive" ? "WEEKLY DEEP DIVE" : "DAILY WORLD BRIEF"} · ${esc(report.date)}</div>
       <h1>${esc(report.title || tr("全球政經財金科技深度日報", "Global Macro, Markets & Tech Daily Brief"))}</h1>
       ${report.subtitle ? `<p class="subtitle">${esc(report.subtitle)}</p>` : ""}
     </div>
@@ -733,7 +743,8 @@ function taipeiNow() {
 }
 
 const shortDate = (d) => String(d || "").slice(5).replace("-", "/");
-const isLatestIssue = (report) => currentIndex?.issues?.[0]?.date === report.date;
+const dailyIssues = () => (currentIndex?.issues || []).filter((it) => (it.issue_type || "daily") === "daily");
+const isLatestIssue = (report) => (report.issue_type || "daily") === "daily" && dailyIssues()[0]?.date === report.date;
 
 // Shown on the newest issue when today's issue should exist but doesn't.
 function renderMissingTodayBanner(report) {
@@ -743,7 +754,7 @@ function renderMissingTodayBanner(report) {
   return `
     <div class="card status-banner" role="status">
       <div class="status-banner-title">⚠ 今日（${esc(shortDate(now.date))}）日報尚未發佈</div>
-      <p>早上 8:00 的排程可能失敗，或仍在產生中。目前顯示的是 ${esc(report.date)} 的日報。</p>
+      <p>早上 6:00 的排程可能失敗，或仍在產生中。目前顯示的是 ${esc(report.date)} 的日報。</p>
       <button data-action="recheck">重新檢查</button>
     </div>`;
 }
@@ -751,11 +762,11 @@ function renderMissingTodayBanner(report) {
 // Issues published after the last one the reader opened (excluding the newest).
 // Nothing counts as missed until at least one earlier issue has been read.
 function getMissedIssues() {
-  const issues = currentIndex?.issues || [];
+  const issues = dailyIssues();
   if (issues.length < 2) return [];
   const latest = issues[0].date;
   const map = getReadMap();
-  const readBefore = Object.keys(map).filter((d) => d < latest && (map[d] || []).length).sort();
+  const readBefore = Object.keys(map).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < latest && (map[d] || []).length).sort();
   if (!readBefore.length) return [];
   const lastRead = readBefore[readBefore.length - 1];
   return issues
@@ -967,7 +978,7 @@ function renderActiveTab() {
   if (!currentReport) return;
   const locReport = getLocalizedReport(currentReport);
   currentTabs = buildTabs(locReport);
-  markTabRead(currentReport.date, activeTabId);
+  markTabRead(currentReport.issue_key || currentReport.date, activeTabId);
   renderTabBar();
   const view = document.getElementById("reportView");
   let bodyHtml = "";
@@ -1827,7 +1838,7 @@ async function boot(rawKey) {
 
     const select = document.getElementById("issueSelect");
     select.innerHTML = (currentIndex.issues || [])
-      .map((it) => `<option value="${esc(it.file)}">${esc(it.date)}${it.has_weekly_recap ? " 週報" : ""}</option>`)
+      .map((it) => `<option value="${esc(it.file)}">${esc(it.date)}${it.issue_type === "deepdive" ? " 專題" : it.has_weekly_recap ? " 週報" : ""}</option>`)
       .join("");
 
     stickyHeader.classList.remove("hidden");

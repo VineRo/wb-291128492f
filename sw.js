@@ -1,17 +1,17 @@
 // App shell is versioned (replaced on every release); encrypted data lives in its
 // own unversioned cache so offline issues survive app updates.
-const SHELL_CACHE = "world-brief-shell-v2.14";
+const SHELL_CACHE = "world-brief-shell-v2.15";
 const DATA_CACHE = "world-brief-data-v1";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./app.js?v=14",
+  "./app.js?v=15",
   "./apple-touch-icon.png?v=4",
   "./icon-512.png?v=4",
 ];
 
-// ~360 KB per audio file, ~50 KB per issue: keeps offline storage around 5 MB.
-const MAX_AUDIO_ENTRIES = 5;
+// ~360 KB per daily audio, ~1.5 MB per deep-dive podcast: keeps offline storage compact.
+const MAX_AUDIO_ENTRIES = 8;
 const MAX_ISSUE_ENTRIES = 60;
 
 const isEnc = (p) => p.endsWith(".enc");
