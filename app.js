@@ -4,6 +4,109 @@ const FONT_KEY = "wb_font_v1";
 const READ_KEY = "wb_read_v1";
 const BOOKMARKS_KEY = "wb_bookmarks_v1";
 const LANG_KEY = "wb_lang_v1";
+const COLLAPSE_KEY = "wb_collapse_v1";
+
+function getCollapsePrefs() {
+  try { return JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "{}"); } catch { return {}; }
+}
+function isBlockOpen(id, defaultOpen = true) {
+  const prefs = getCollapsePrefs();
+  return Object.prototype.hasOwnProperty.call(prefs, id) ? Boolean(prefs[id]) : defaultOpen;
+}
+function setBlockOpen(id, open) {
+  const prefs = getCollapsePrefs();
+  prefs[id] = Boolean(open);
+  try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(prefs)); } catch {}
+}
+
+function splitToBullets(input) {
+  if (!input) return [];
+  const rawList = Array.isArray(input) ? input : [input];
+  const out = [];
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== "string") continue;
+    const text = raw.trim();
+    if (!text) continue;
+    // If author already used newline-separated points, honor them directly
+    if (text.includes("\n")) {
+      for (const line of text.split(/\n+/)) {
+        const clean = line.trim().replace(/^([•\-*▪●]|\d+[.)、])\s*/, "").trim();
+        if (clean) out.push(clean);
+      }
+      continue;
+    }
+    const hasCjk = /[\u4e00-\u9fff]/.test(text);
+    const maxSingle = hasCjk ? 95 : 190;
+    if (text.length <= maxSingle) {
+      out.push(text);
+      continue;
+    }
+    // Split long prose into scannable sentence bullets
+    const parts = hasCjk
+      ? text.split(/(?<=[。！？][」』）】]?)(?=\S)/)
+      : text.split(/(?<=[.!?]["”)]?)\s+(?=[A-Z0-9"“$])/);
+    const refined = [];
+    for (const part of parts) {
+      const p = part.trim();
+      if (!p) continue;
+      if (hasCjk && p.length > 130 && p.includes("；")) {
+        for (const sub of p.split(/(?<=；)/)) {
+          if (sub.trim()) refined.push(sub.trim());
+        }
+      } else {
+        refined.push(p);
+      }
+    }
+    // Merge very short fragments so bullets stay balanced
+    const minLen = hasCjk ? 26 : 60;
+    for (const seg of refined) {
+      if (out.length && out[out.length - 1].length < minLen) {
+        out[out.length - 1] += (hasCjk ? "" : " ") + seg;
+      } else {
+        out.push(seg);
+      }
+    }
+  }
+  return out;
+}
+
+function formatBulletHtml(str) {
+  const s = String(str || "").trim();
+  const zhColon = s.indexOf("：");
+  if (zhColon > 0 && zhColon <= 26) {
+    return `<strong class="lead-in">${esc(s.slice(0, zhColon + 1))}</strong>${esc(s.slice(zhColon + 1))}`;
+  }
+  const enColon = s.indexOf(": ");
+  if (enColon > 0 && enColon <= 38) {
+    return `<strong class="lead-in">${esc(s.slice(0, enColon + 1))}</strong>${esc(s.slice(enColon + 1))}`;
+  }
+  return esc(s);
+}
+
+function renderBulletList(input, compact = false) {
+  const bullets = splitToBullets(input);
+  if (!bullets.length) return "";
+  return `<ul class="bullet-list${compact ? " compact" : ""}">${bullets.map((b) => `<li>${formatBulletHtml(b)}</li>`).join("")}</ul>`;
+}
+
+function wrapCollapsibleCard(id, title, countText, bodyHtml, { defaultOpen = true, actionHtml = "" } = {}) {
+  const openAttr = isBlockOpen(id, defaultOpen) ? " open" : "";
+  return `
+    <details class="card collapsible-card" data-collapse-id="${esc(id)}"${openAttr}>
+      <summary class="card-summary">
+        <div class="card-summary-left">
+          <div class="card-title">${title}</div>
+          ${countText ? `<span class="card-count-pill">${esc(countText)}</span>` : ""}
+        </div>
+        <div class="card-summary-right">
+          ${actionHtml}
+          <span class="chevron" aria-hidden="true">▾</span>
+        </div>
+      </summary>
+      <div class="collapsible-body">${bodyHtml}</div>
+    </details>
+  `;
+}
 
 let currentLang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "zh";
 const tr = (zh, en) => (currentLang === "en" ? en : zh);
@@ -590,81 +693,91 @@ function renderOverview(report) {
   `;
 
   const execHtml = (report.executive_summary || []).length
-    ? `<div class="card">
-         <div class="card-title">${tr("今日核心摘要", "Executive Summary")}</div>
-         <ul class="exec-list">${report.executive_summary.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-       </div>`
+    ? wrapCollapsibleCard(
+        "exec",
+        tr("今日核心摘要", "Executive Summary"),
+        `${report.executive_summary.length} ${tr("則", "items")}`,
+        `<ul class="bullet-list">${report.executive_summary.map((x) => `<li>${formatBulletHtml(x)}</li>`).join("")}</ul>`,
+        { defaultOpen: true }
+      )
     : "";
 
-  const marketHtml = (report.market_snapshot || []).length
-    ? `<div class="card">
-         <div class="card-title">${tr("關鍵市場數據", "Market Snapshot")}</div>
-         <div class="market-grid">
-           ${report.market_snapshot.map((m) => `
-             <div class="ticker">
-               <div class="ticker-label">${esc(m.label)}</div>
-               <div class="ticker-val">${esc(m.value)}</div>
-               <div class="ticker-chg ${esc(m.direction || "flat")}">${esc(m.change || "")}</div>
-               ${m.as_of ? `<div class="ticker-asof">${esc(m.as_of)}</div>` : ""}
-             </div>
-           `).join("")}
-         </div>
-       </div>`
+  const snapList = report.market_snapshot || [];
+  const renderTicker = (m) => `
+    <div class="ticker">
+      <div class="ticker-label">${esc(m.label)}</div>
+      <div class="ticker-val">${esc(m.value)}</div>
+      <div class="ticker-chg ${esc(m.direction || "flat")}">${esc(m.change || "")}</div>
+      ${m.as_of ? `<div class="ticker-asof">${esc(m.as_of)}</div>` : ""}
+    </div>`;
+  const marketBody = snapList.length <= 8
+    ? `<div class="market-grid">${snapList.map(renderTicker).join("")}</div>`
+    : `<div class="market-grid">${snapList.slice(0, 8).map(renderTicker).join("")}</div>
+       <details class="more-tickers">
+         <summary>${tr(`展開其餘 ${snapList.length - 8} 項市場數據 ▾`, `Show ${snapList.length - 8} more indicators ▾`)}</summary>
+         <div class="market-grid">${snapList.slice(8).map(renderTicker).join("")}</div>
+       </details>`;
+  const marketHtml = snapList.length
+    ? wrapCollapsibleCard(
+        "market",
+        tr("關鍵市場數據", "Market Snapshot"),
+        `${snapList.length} ${tr("項", "items")}`,
+        marketBody,
+        { defaultOpen: true }
+      )
     : "";
 
-  const watchlistHtml = (report.watchlist_updates || []).length
-    ? `<div class="card">
-         <div class="card-head-row">
-           <div class="card-title">${tr("自選關注清單動態", "Watchlist Updates")}</div>
-           <button id="openWatchlistBtn" style="font-size:12px;padding:4px 10px;">${tr("⚙ 管理清單", "⚙ Manage")}</button>
-         </div>
-         <div class="watchlist-list">
-           ${report.watchlist_updates.map((w) => `
-             <div class="watch-row">
-               <div class="watch-row-top">
-                 <span class="watch-name">${esc(w.name)}</span>
-                 <div style="display:flex;gap:5px;align-items:center;">
-                   ${w.type === "stock" ? `<span class="badge badge-watch">${tr("個股", "Stock")}</span>` : ""}
-                   ${w.signal === "high" ? `<span class="badge badge-high">${tr("高影響", "High")}</span>` : w.signal === "watch" ? `<span class="badge badge-watch">${tr("觀察", "Watch")}</span>` : ""}
-                 </div>
+  const manageBtnHtml = `<button id="openWatchlistBtn" style="font-size:11.5px;padding:3px 9px;">${tr("⚙ 管理", "⚙ Manage")}</button>`;
+  const watchlistBody = (report.watchlist_updates || []).length
+    ? `<div class="watchlist-list">
+         ${report.watchlist_updates.map((w) => `
+           <div class="watch-row">
+             <div class="watch-row-top">
+               <span class="watch-name">${esc(w.name)}</span>
+               <div style="display:flex;gap:5px;align-items:center;">
+                 ${w.type === "stock" ? `<span class="badge badge-watch">${tr("個股", "Stock")}</span>` : ""}
+                 ${w.signal === "high" ? `<span class="badge badge-high">${tr("高影響", "High")}</span>` : w.signal === "watch" ? `<span class="badge badge-watch">${tr("觀察", "Watch")}</span>` : ""}
                </div>
-               <div class="watch-status">${esc(w.status)}</div>
-               ${w.note ? `<div class="watch-note">${esc(w.note)}</div>` : ""}
-               ${w.next_earnings ? `
-                 <div class="watch-earnings-row">
-                   <span>📅 ${tr("下次法說／財報會議", "Next Earnings")}: ${esc(w.next_earnings.event || "")} · ${esc(w.next_earnings.date || "")}</span>
-                 </div>` : ""}
-               ${w.earnings_recap ? `
-                 <details class="earnings-recap">
-                   <summary>📋 ${esc(w.earnings_recap.event_title || tr("查看最新法說／電話會議重點報告", "Latest Earnings Call Recap"))} ▾</summary>
-                   ${(w.earnings_recap.metrics || []).length ? `
-                     <div><strong>${tr("關鍵財報數據：", "Key Metrics:")}</strong></div>
-                     <ul>${w.earnings_recap.metrics.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
-                   ${w.earnings_recap.guidance ? `<div style="margin-bottom:6px;"><strong>${tr("下季財測指引：", "Guidance:")}</strong>${esc(w.earnings_recap.guidance)}</div>` : ""}
-                   ${(w.earnings_recap.highlights || []).length ? `
-                     <div><strong>${tr("會議重點摘要：", "Call Highlights:")}</strong></div>
-                     <ul>${w.earnings_recap.highlights.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}
-                   ${(w.earnings_recap.sources || []).length ? `
-                     <div class="sources" style="margin-top:6px;">
-                       ${w.earnings_recap.sources.map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a>`).join("")}
-                     </div>` : ""}
-                 </details>` : ""}
              </div>
-           `).join("")}
-         </div>
+             <div class="watch-status">${esc(w.status)}</div>
+             ${w.note ? `<div class="watch-note">${esc(w.note)}</div>` : ""}
+             ${w.next_earnings ? `
+               <div class="watch-earnings-row">
+                 <span>📅 ${tr("下次法說／財報會議", "Next Earnings")}: ${esc(w.next_earnings.event || "")} · ${esc(w.next_earnings.date || "")}</span>
+               </div>` : ""}
+             ${w.earnings_recap ? `
+               <details class="earnings-recap">
+                 <summary>📋 ${esc(w.earnings_recap.event_title || tr("查看最新法說／電話會議重點報告", "Latest Earnings Call Recap"))} ▾</summary>
+                 ${(w.earnings_recap.metrics || []).length ? `
+                   <div><strong>${tr("關鍵財報數據：", "Key Metrics:")}</strong></div>
+                   <ul>${w.earnings_recap.metrics.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
+                 ${w.earnings_recap.guidance ? `<div style="margin-bottom:6px;"><strong>${tr("下季財測指引：", "Guidance:")}</strong>${esc(w.earnings_recap.guidance)}</div>` : ""}
+                 ${(w.earnings_recap.highlights || []).length ? `
+                   <div><strong>${tr("會議重點摘要：", "Call Highlights:")}</strong></div>
+                   <ul>${w.earnings_recap.highlights.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}
+                 ${(w.earnings_recap.sources || []).length ? `
+                   <div class="sources" style="margin-top:6px;">
+                     ${w.earnings_recap.sources.map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a>`).join("")}
+                   </div>` : ""}
+               </details>` : ""}
+           </div>
+         `).join("")}
        </div>`
-    : `<div class="card">
-         <div class="card-head-row">
-           <div class="card-title">${tr("自選關注清單", "Watchlist")}</div>
-           <button id="openWatchlistBtn" style="font-size:12px;padding:4px 10px;">${tr("⚙ 管理清單", "⚙ Manage")}</button>
-         </div>
-         <p class="subtitle" style="font-size:13px;margin:0;">${tr("本期沒有自選標的動態。可在這裡新增追蹤的個股或總經指標，明早的日報就會開始追蹤。", "No watchlist updates in this issue. Add stocks or macro indicators here to track them starting next edition.")}</p>
-       </div>`;
+    : `<p class="subtitle" style="font-size:13px;margin:0;">${tr("本期沒有自選標的動態。可在這裡新增追蹤的個股或總經指標，明早的日報就會開始追蹤。", "No watchlist updates in this issue. Add stocks or macro indicators here to track them starting next edition.")}</p>`;
+  const watchlistHtml = wrapCollapsibleCard(
+    "watchlist",
+    tr("自選關注清單動態", "Watchlist Updates"),
+    (report.watchlist_updates || []).length ? `${report.watchlist_updates.length} ${tr("檔", "items")}` : "",
+    watchlistBody,
+    { defaultOpen: true, actionHtml: manageBtnHtml }
+  );
 
   const topicsHtml = (report.sections || []).length
-    ? `<div class="card">
-         <div class="card-title">${tr("主題快速切換", "Sections")}</div>
-         <div class="topic-grid">
+    ? wrapCollapsibleCard(
+        "topics",
+        tr("主題快速切換", "Sections"),
+        `${(report.sections || []).length} ${tr("個主題", "tabs")}`,
+        `<div class="topic-grid">
            ${orderedSections(report).map((s) => `
              <button class="topic-jump" data-jump="${esc(s.id)}">
                <span class="topic-jump-name">${esc(tabShortName(s.id, s.name))}${isTabRead(report.issue_key || report.date, s.id) ? " ✓" : ""}</span>
@@ -677,21 +790,27 @@ function renderOverview(report) {
                <span class="topic-jump-meta">${tr("週日特別整理 →", "Sunday Special →")}</span>
              </button>
            ` : ""}
-         </div>
-       </div>`
+         </div>`,
+        { defaultOpen: true }
+      )
     : "";
 
   const watchHtml = (report.watch_ahead || []).length
-    ? `<div class="card">
-         <div class="card-title">${tr("未來 24–72 小時關注焦點", "Watch Ahead (24–72h)")}</div>
-         <ul class="exec-list">${report.watch_ahead.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
-       </div>`
+    ? wrapCollapsibleCard(
+        "watch",
+        tr("未來 24–72 小時關注焦點", "Watch Ahead (24–72h)"),
+        `${report.watch_ahead.length} ${tr("項", "items")}`,
+        `<ul class="bullet-list compact">${report.watch_ahead.map((w) => `<li>${formatBulletHtml(w)}</li>`).join("")}</ul>`,
+        { defaultOpen: false }
+      )
     : "";
 
   const correctionsHtml = (report.corrections || []).length
-    ? `<div class="card">
-         <div class="card-title">${tr("更正紀錄", "Corrections")}</div>
-         <div class="watchlist-list">
+    ? wrapCollapsibleCard(
+        "corrections",
+        tr("更正紀錄", "Corrections"),
+        `${report.corrections.length}`,
+        `<div class="watchlist-list">
            ${report.corrections.map((c) => `
              <div class="watch-row">
                <div class="watch-row-top">
@@ -703,9 +822,17 @@ function renderOverview(report) {
                <div class="watch-note"><strong>${tr("更正依據：", "Basis: ")}</strong>${esc(c.basis)}</div>
              </div>
            `).join("")}
-         </div>
-       </div>`
+         </div>`,
+        { defaultOpen: true }
+      )
     : "";
+
+  const foldToolbar = `
+    <div class="fold-toolbar">
+      <button class="fold-btn" data-fold="expand">▾ ${tr("全部展開", "Expand All")}</button>
+      <button class="fold-btn" data-fold="collapse">▸ ${tr("全部收合", "Collapse All")}</button>
+    </div>
+  `;
 
   return `
     ${renderMissingTodayBanner(report)}
@@ -717,6 +844,7 @@ function renderOverview(report) {
     </div>
     ${renderCatchupCard(report)}
     ${audioHtml}
+    ${foldToolbar}
     ${execHtml}
     ${marketHtml}
     ${watchlistHtml}
@@ -841,22 +969,26 @@ const REVIEW_STATUS = {
 function renderWatchReview(report) {
   const rows = report.watch_review || [];
   if (!rows.length) return "";
-  return `
-    <div class="card">
-      <div class="card-title">${tr("預測回顧：之前說要注意的事", "Watch Review: Prior Calls")}</div>
-      <div class="review-list">
-        ${rows.map((r) => {
-          const [cls, zhL, enL] = REVIEW_STATUS[r.status] || REVIEW_STATUS.pending;
-          const label = tr(zhL, enL);
-          return `
-            <div class="review-row">
-              <div class="review-top"><span class="review-item">${esc(r.item)}</span><span class="badge ${cls}">${label}</span></div>
-              ${r.outcome ? `<div class="review-outcome">${esc(r.outcome)}</div>` : ""}
-              ${(r.sources || []).length ? `<div class="sources">${r.sources.map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a>`).join("")}</div>` : ""}
-            </div>`;
-        }).join("")}
-      </div>
+  const body = `
+    <div class="review-list">
+      ${rows.map((r) => {
+        const [cls, zhL, enL] = REVIEW_STATUS[r.status] || REVIEW_STATUS.pending;
+        const label = tr(zhL, enL);
+        return `
+          <div class="review-row">
+            <div class="review-top"><span class="review-item">${esc(r.item)}</span><span class="badge ${cls}">${label}</span></div>
+            ${r.outcome ? `<div class="review-outcome">${renderBulletList(r.outcome, true)}</div>` : ""}
+            ${(r.sources || []).length ? `<div class="sources">${r.sources.map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a>`).join("")}</div>` : ""}
+          </div>`;
+      }).join("")}
     </div>`;
+  return wrapCollapsibleCard(
+    "review",
+    tr("預測回顧：之前說要注意的事", "Watch Review: Prior Calls"),
+    `${rows.length} ${tr("則", "items")}`,
+    body,
+    { defaultOpen: false }
+  );
 }
 
 document.getElementById("reportView").addEventListener("click", (e) => {
@@ -866,7 +998,11 @@ document.getElementById("reportView").addEventListener("click", (e) => {
   else if (btn.dataset.action === "catchup-open") openCatchup();
   else if (btn.dataset.action === "catchup-dismiss") dismissCatchup();
   else if (btn.dataset.action === "ics-one") downloadIcs([getEarningsEvents(currentReport).dated[Number(btn.dataset.icsIdx)]]);
-  else if (btn.dataset.action === "ics-all") downloadIcs(getEarningsEvents(currentReport).dated);
+  else if (btn.dataset.action === "ics-all") {
+    e.preventDefault();
+    e.stopPropagation();
+    downloadIcs(getEarningsEvents(currentReport).dated);
+  }
 });
 
 document.getElementById("reportView").addEventListener("click", (e) => {
@@ -881,7 +1017,12 @@ function renderSection(sec, report) {
         <h2>${esc(sec.name)}</h2>
         <span>${esc(report.date)} · ${(sec.items || []).length} ${tr("則分析", "stories")}</span>
       </div>
-      ${sec.id === "industry" ? `<button id="openIndustryCfgBtn" style="font-size:12px;padding:5px 10px;">${tr("⚙ 客製產業主題", "⚙ Customize")}</button>` : ""}
+      <div class="section-banner-actions">
+        ${(sec.items || []).length > 1 ? `
+          <button class="fold-btn" data-fold="expand">▾ ${tr("全開", "Open All")}</button>
+          <button class="fold-btn" data-fold="collapse">▸ ${tr("全收", "Fold All")}</button>` : ""}
+        ${sec.id === "industry" ? `<button id="openIndustryCfgBtn" style="font-size:12px;padding:4px 9px;">${tr("⚙ 客製主題", "⚙ Topics")}</button>` : ""}
+      </div>
     </div>
     ${(sec.items || []).map((item, idx) => {
       const origItem = (currentReport?.sections || []).find((s) => s.id === sec.id)?.items?.[idx] || item;
@@ -904,48 +1045,63 @@ function renderSection(sec, report) {
       const followBadge = item.is_followup
         ? `<span class="badge badge-followup">${tr("延續追蹤", "Follow-up")}</span>`
         : "";
+      const previewText = (item.key_data && item.key_data[0]) || item.summary || "";
+      const analysisParts = [item.analysis, item.impact].filter(Boolean);
+      const openByDefault = idx === 0 ? " open" : "";
       return `
-        <div class="card news-item">
-          <div class="item-meta-row">
-            <div class="item-badges">${sectorBadge}${credBadge}${priorityBadge}${followBadge}</div>
-            <button class="star-btn ${saved ? "saved" : ""}" data-star-sec="${esc(sec.id)}" data-star-idx="${idx}" title="${tr("收藏這則分析", "Save story")}">
-              ${saved ? tr("★ 已收藏", "★ Saved") : tr("☆ 收藏", "☆ Save")}
-            </button>
-          </div>
-          <h3>${esc(item.headline)}</h3>
-          ${item.followup_note ? `<div class="followup-box"><strong>${tr("延續進展：", "Update: ")}</strong>${esc(item.followup_note)}</div>` : ""}
-          <div class="layer-facts">
-            <div class="layer-tag">${tr("客觀事實 · 內容與數據", "Objective Facts · Data")}</div>
-            <p class="news-summary" style="margin:0;">${esc(item.summary)}</p>
-            ${(item.key_data || []).length ? `
-              <ul class="facts-data-list">${item.key_data.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}
-          </div>
-          ${(item.analysis || item.impact) ? `
-            <div class="layer-analysis">
-              <div class="layer-tag analysis">${tr("深度評析 · 結構與市場影響", "Deep Analysis · Market Impact")}</div>
-              <div class="analysis-body">
-                ${item.analysis ? `<p>${esc(item.analysis)}</p>` : ""}
-                ${item.impact ? `<p>${esc(item.impact)}</p>` : ""}
+        <details class="card news-item collapsible-news"${openByDefault}>
+          <summary class="news-summary-head">
+            <div class="item-meta-row">
+              <div class="item-badges">${sectorBadge}${credBadge}${priorityBadge}${followBadge}</div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button class="star-btn ${saved ? "saved" : ""}" data-star-sec="${esc(sec.id)}" data-star-idx="${idx}" title="${tr("收藏這則分析", "Save story")}">
+                  ${saved ? tr("★ 已收藏", "★ Saved") : tr("☆ 收藏", "☆ Save")}
+                </button>
+                <span class="chevron" aria-hidden="true">▾</span>
               </div>
-            </div>` : ""}
-          ${item.verification_note ? `<div class="verify-badge">✓ ${tr("查核說明：", "Verified: ")}${esc(item.verification_note)}</div>` : ""}
-          <div class="sources">
-            ${(item.sources || []).map((src) => `
-              <a class="source-link" href="${esc(safeUrl(src.url))}" target="_blank" rel="noopener noreferrer">
-                ${esc(src.name)}${src.date ? ` · ${esc(src.date)}` : ""} ↗
-              </a>
-            `).join("")}
-          </div>
-          <div class="item-actions">
-            ${item.story_id ? `<button class="story-btn" data-story="${esc(item.story_id)}">🧵 ${tr("事件時間軸", "Timeline")}</button>` : "<span></span>"}
-            <div class="vote-group">
-              ${[1, -1].map((v) => {
-                const on = getVote(report.date, item.headline) === v;
-                return `<button class="vote-btn ${on ? "on" : ""}" data-vote="${v}" data-vote-sec="${esc(sec.id)}" data-vote-idx="${idx}" aria-pressed="${on}" title="${v > 0 ? "多報導這類" : "少報導這類"}">${v > 0 ? "👍" : "👎"}</button>`;
-              }).join("")}
+            </div>
+            <h3>${esc(item.headline)}</h3>
+            ${previewText ? `<p class="news-preview">${esc(previewText)}</p>` : ""}
+          </summary>
+          <div class="news-body">
+            ${item.followup_note ? `<div class="followup-box"><strong>${tr("延續進展：", "Update: ")}</strong>${esc(item.followup_note)}</div>` : ""}
+            ${(item.key_data || []).length ? `
+              <div class="key-data-strip">
+                <div class="layer-tag">${tr("關鍵數據速覽", "Key Numbers")}</div>
+                <ul>${item.key_data.map((d) => `<li>${formatBulletHtml(d)}</li>`).join("")}</ul>
+              </div>` : ""}
+            <div class="layer-facts">
+              <div class="layer-tag">${tr("客觀事實 · 重點條列", "Objective Facts")}</div>
+              ${renderBulletList(item.summary)}
+            </div>
+            ${analysisParts.length ? `
+              <div class="layer-analysis">
+                <div class="layer-tag analysis">${tr("深度評析 · 結構與市場影響", "Deep Analysis · Market Impact")}</div>
+                <div class="analysis-body">${renderBulletList(analysisParts, true)}</div>
+              </div>` : ""}
+            ${item.verification_note ? `
+              <details class="verify-details">
+                <summary>✓ ${tr(`查核說明（${(item.sources || []).length} 筆來源，點擊展開）`, `Verification notes (${(item.sources || []).length} sources)`)}</summary>
+                <p>${esc(item.verification_note)}</p>
+              </details>` : ""}
+            <div class="sources">
+              ${(item.sources || []).map((src) => `
+                <a class="source-link" href="${esc(safeUrl(src.url))}" target="_blank" rel="noopener noreferrer">
+                  ${esc(src.name)}${src.date ? ` · ${esc(src.date)}` : ""} ↗
+                </a>
+              `).join("")}
+            </div>
+            <div class="item-actions">
+              ${item.story_id ? `<button class="story-btn" data-story="${esc(item.story_id)}">🧵 ${tr("事件時間軸", "Timeline")}</button>` : "<span></span>"}
+              <div class="vote-group">
+                ${[1, -1].map((v) => {
+                  const on = getVote(report.date, origItem.headline) === v;
+                  return `<button class="vote-btn ${on ? "on" : ""}" data-vote="${v}" data-vote-sec="${esc(sec.id)}" data-vote-idx="${idx}" aria-pressed="${on}" title="${v > 0 ? "多報導這類" : "少報導這類"}">${v > 0 ? "👍" : "👎"}</button>`;
+                }).join("")}
+              </div>
             </div>
           </div>
-        </div>
+        </details>
       `;
     }).join("")}
   `;
@@ -1001,9 +1157,25 @@ function renderActiveTab() {
     ${bodyHtml}
     ${renderPager()}
     <div class="footer-note">
-      v3.3 · ${tr("AES-256-GCM 本機端對端解密 · 支援離線閱讀與左右滑動切換", "AES-256-GCM Local Decryption · Offline & Swipe Ready")} · ${esc(currentReport.generated_at || currentReport.date)}
+      v3.4 · ${tr("AES-256-GCM 本機端對端解密 · 支援離線閱讀與左右滑動切換", "AES-256-GCM Local Decryption · Offline & Swipe Ready")} · ${esc(currentReport.generated_at || currentReport.date)}
     </div>
   `;
+
+  view.querySelectorAll("details[data-collapse-id]").forEach((det) => {
+    det.addEventListener("toggle", () => {
+      setBlockOpen(det.dataset.collapseId, det.open);
+    });
+  });
+
+  view.querySelectorAll("[data-fold]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const shouldOpen = btn.dataset.fold === "expand";
+      view.querySelectorAll("details.collapsible-card, details.collapsible-news").forEach((det) => {
+        det.open = shouldOpen;
+        if (det.dataset.collapseId) setBlockOpen(det.dataset.collapseId, shouldOpen);
+      });
+    });
+  });
 
   view.querySelectorAll("[data-jump]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1020,7 +1192,9 @@ function renderActiveTab() {
   });
 
   view.querySelectorAll("[data-star-sec]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const sec = (currentReport.sections || []).find((s) => s.id === btn.dataset.starSec);
       const item = sec?.items?.[Number(btn.dataset.starIdx)];
       if (sec && item) toggleBookmark(currentReport.date, sec.id, sec.name, item);
@@ -1028,7 +1202,11 @@ function renderActiveTab() {
   });
 
   const openWlBtn = document.getElementById("openWatchlistBtn");
-  if (openWlBtn) openWlBtn.addEventListener("click", () => openWatchlistModal(false));
+  if (openWlBtn) openWlBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openWatchlistModal(false);
+  });
   const openIndBtn = document.getElementById("openIndustryCfgBtn");
   if (openIndBtn) openIndBtn.addEventListener("click", () => openWatchlistModal(true));
 
@@ -1618,14 +1796,16 @@ function renderEarningsCalendar(report) {
         <div class="earn-when"><div class="earn-d">未定</div></div>
         <div class="earn-what"><div class="earn-name">${esc(e.name)}</div><div class="earn-event">${esc(e.event)} · ${esc(e.dateText)}</div></div>
       </div>`).join("");
-  return `
-    <div class="card">
-      <div class="card-head-row">
-        <div class="card-title">近期法說會／財報會議</div>
-        ${dated.length > 1 ? `<button data-action="ics-all" style="font-size:12px;padding:4px 10px;">📅 全部加入</button>` : ""}
-      </div>
-      <div class="earn-list">${rows}${undatedRows}</div>
-    </div>`;
+  return wrapCollapsibleCard(
+    "earnings",
+    tr("近期法說會／財報會議", "Upcoming Earnings Calls"),
+    `${dated.length + undated.length} ${tr("場", "events")}`,
+    `<div class="earn-list">${rows}${undatedRows}</div>`,
+    {
+      defaultOpen: false,
+      actionHtml: dated.length > 1 ? `<button data-action="ics-all" style="font-size:11.5px;padding:3px 9px;">📅 ${tr("全部加入", "Add All")}</button>` : "",
+    }
+  );
 }
 
 function icsEscape(s) {
