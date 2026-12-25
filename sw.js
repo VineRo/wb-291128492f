@@ -1,28 +1,30 @@
 // App shell is versioned (replaced on every release); encrypted data lives in its
 // own unversioned cache so offline issues survive app updates.
-const SHELL_CACHE = "world-brief-shell-v2.16";
+const SHELL_CACHE = "world-brief-shell-v2.17";
 const DATA_CACHE = "world-brief-data-v1";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./app.js?v=16",
+  "./app.js?v=17",
   "./apple-touch-icon.png?v=4",
   "./icon-512.png?v=4",
 ];
 
-// ~360 KB per daily audio, ~1.5 MB per deep-dive podcast: keeps offline storage compact.
+// ~360 KB per daily audio, ~1.5 MB per deep-dive podcast, ~150 KB per chart: keeps offline storage compact.
 const MAX_AUDIO_ENTRIES = 8;
+const MAX_CHART_ENTRIES = 60;
 const MAX_ISSUE_ENTRIES = 60;
 
 const isEnc = (p) => p.endsWith(".enc");
 const isAudio = (p) => p.endsWith(".mp3.enc");
-const isIssue = (p) => isEnc(p) && !isAudio(p) && !/\/(index|watchlist)\.enc$/.test(p);
+const isChart = (p) => /\.(png|jpe?g|webp)\.enc$/i.test(p);
+const isIssue = (p) => isEnc(p) && !isAudio(p) && !isChart(p) && !/\/(index|watchlist)\.enc$/.test(p);
 
 // Drops the oldest entries beyond each limit. Entries are re-inserted on every
 // fetch, so keys() order is least-recently-fetched first.
 async function trimDataCache(cache) {
   const keys = await cache.keys();
-  for (const [matches, max] of [[isAudio, MAX_AUDIO_ENTRIES], [isIssue, MAX_ISSUE_ENTRIES]]) {
+  for (const [matches, max] of [[isAudio, MAX_AUDIO_ENTRIES], [isChart, MAX_CHART_ENTRIES], [isIssue, MAX_ISSUE_ENTRIES]]) {
     const hits = keys.filter((k) => matches(new URL(k.url).pathname));
     const excess = hits.slice(0, Math.max(0, hits.length - max));
     await Promise.all(excess.map((k) => cache.delete(k)));

@@ -1182,6 +1182,287 @@
       font-size: 11.5px;
       color: var(--muted);
     }
+    /* Research Report Library & Long-form Markdown Reader (v3.5) */
+    .controls #libraryBtn {
+      position: relative;
+      width: auto;
+      padding: 0 7px;
+      font-size: 11.5px;
+      font-weight: 800;
+      gap: 3px;
+    }
+    .controls #libraryBtn.has-reports {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .lib-count-dot {
+      display: inline-block;
+      min-width: 15px;
+      height: 15px;
+      line-height: 15px;
+      text-align: center;
+      font-size: 10px;
+      font-weight: 800;
+      border-radius: 999px;
+      background: var(--signal);
+      color: #fff;
+      padding: 0 4px;
+    }
+    .report-back-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .report-meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+    .md-content {
+      font-size: var(--fs-body);
+      line-height: 1.76;
+      color: var(--text);
+      overflow-wrap: break-word;
+    }
+    .md-content h2 {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--accent);
+      margin: 18px 0 8px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--border);
+    }
+    .md-content h3 {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+      margin: 14px 0 6px;
+    }
+    .md-content h4 {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--accent);
+      margin: 12px 0 5px;
+    }
+    .md-content p {
+      margin: 0 0 10px;
+    }
+    .md-content ul, .md-content ol {
+      margin: 0 0 10px;
+      padding-left: 20px;
+    }
+    .md-content li {
+      margin-bottom: 5px;
+    }
+    .md-content blockquote {
+      margin: 10px 0;
+      padding: 9px 12px;
+      background: var(--surface-2);
+      border-left: 3.5px solid var(--accent);
+      border-radius: 6px;
+      font-size: var(--fs-sub);
+      color: var(--muted);
+    }
+    .md-content code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.88em;
+      background: var(--surface-2);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    .md-content pre {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .md-content pre code {
+      background: transparent;
+      padding: 0;
+    }
+    .md-content hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+    .md-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin: 10px 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .md-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      line-height: 1.45;
+      min-width: 460px;
+    }
+    .md-table th {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      text-align: left;
+      padding: 7px 9px;
+      white-space: nowrap;
+    }
+    [data-theme="dark"] .md-table th {
+      color: #0b1120;
+    }
+    .md-table td {
+      padding: 7px 9px;
+      border-top: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .md-table tr:nth-child(even) td {
+      background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+    }
+    .fact-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 0 5px;
+      border-radius: 4px;
+      margin: 0 2px;
+      vertical-align: baseline;
+    }
+    .fact-tag.fact { color: var(--up); background: color-mix(in srgb, var(--up) 13%, transparent); }
+    .fact-tag.est { color: var(--accent); background: var(--accent-soft); }
+    .fact-tag.fcst { color: #7c3aed; background: rgba(124, 58, 237, 0.12); }
+    .fact-tag.inf { color: #0369a1; background: rgba(3, 105, 161, 0.12); }
+    .fact-tag.op { color: #b45309; background: rgba(217, 119, 6, 0.14); }
+    .fact-tag.unv { color: var(--signal); background: var(--signal-soft); }
+    [data-theme="dark"] .fact-tag.fcst { color: #c4b5fd; }
+    [data-theme="dark"] .fact-tag.inf { color: #7dd3fc; }
+    [data-theme="dark"] .fact-tag.op { color: #fbbf24; }
+    .chart-figure {
+      margin: 14px 0 6px;
+      padding: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      text-align: center;
+    }
+    .chart-figure img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+      cursor: zoom-in;
+      background: #fff;
+    }
+    .chart-caption {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .chart-loading {
+      padding: 28px 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .chapter-jump-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .chapter-pill-btn {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .toc-group-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent);
+      margin: 12px 0 6px;
+      letter-spacing: 0.04em;
+    }
+    .toc-group-title:first-child { margin-top: 0; }
+    .toc-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 7px;
+    }
+    .toc-btn {
+      text-align: left;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .lib-card {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 13px 14px;
+      margin-bottom: 10px;
+    }
+    .lib-card.active-report {
+      border-left-color: var(--signal);
+      background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+    }
+    .lightbox-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(11, 17, 32, 0.88);
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      cursor: zoom-out;
+    }
+    .lightbox-backdrop img {
+      max-width: 96vw;
+      max-height: 82vh;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    }
+    .lightbox-cap {
+      color: #f1f5f9;
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 10px;
+      text-align: center;
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -1196,6 +1477,7 @@
         </div>
         <div class="controls">
           <select id="issueSelect" aria-label="選擇期數"></select>
+          <button id="libraryBtn" title="研究報告館" aria-label="研究報告館">📚</button>
           <button id="langBtn" title="切換英文 / Switch Language" aria-label="Switch Language">EN</button>
           <button id="searchBtn" title="歷史全文搜尋" aria-label="歷史全文搜尋"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
           <button id="bookmarksBtn" title="我的收藏" aria-label="我的收藏">★</button>
@@ -1325,8 +1607,26 @@
     </div>
   </div>
 
+  <!-- Research Library Modal -->
+  <div id="libraryModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3>📚 專屬研究報告館（AES-256 加密）</h3>
+        <button id="closeLibraryBtn">✕</button>
+      </div>
+      <p class="subtitle" style="font-size:13px;margin:0 0 12px;">收錄您請 AI 製作的完整機構級專題與產業投資研究報告，支援章節目錄、表格、加密高清圖表放大與語音摘要播報。</p>
+      <div id="libraryList"></div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div id="lightboxModal" class="lightbox-backdrop hidden">
+    <img id="lightboxImg" alt="圖表預覽" />
+    <div id="lightboxCap" class="lightbox-cap"></div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=16"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>

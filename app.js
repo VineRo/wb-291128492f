@@ -608,6 +608,21 @@ let activeTabId = "overview";
 const decryptedCache = new Map();
 
 function buildTabs(report) {
+  if (report?.issue_type === "research") {
+    const tabs = [{ id: "overview", label: tr("報告總覽", "Overview"), count: null }];
+    for (const part of report.parts || []) {
+      tabs.push({
+        id: part.id,
+        label: part.short_name || part.name || part.id,
+        fullName: part.name || part.id,
+        count: (part.chapters || []).length,
+      });
+    }
+    if ((report.all_charts || []).length) {
+      tabs.push({ id: "charts", label: tr("圖表集", "Charts"), fullName: tr("高解析度研究圖表集", "Research Chart Gallery"), count: report.all_charts.length });
+    }
+    return tabs;
+  }
   const tabs = [{ id: "overview", label: tr("總覽", "Overview"), count: null }];
   for (const sec of orderedSections(report)) {
     tabs.push({
@@ -1130,6 +1145,367 @@ function renderWeeklyRecap(report) {
   `;
 }
 
+// ---------- Research Report Library: Encrypted Images + Safe Markdown Renderer (v3.5) ----------
+
+const decryptedImgCache = new Map();
+
+async function fetchDecryptedImageUrl(relPath, cryptoKey) {
+  if (decryptedImgCache.has(relPath)) return decryptedImgCache.get(relPath);
+  const res = await fetch(`${relPath}?t=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const iv = buf.slice(0, 12);
+  const ct = buf.slice(12);
+  const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, ct);
+  const mime = /\.jpe?g\.enc$/i.test(relPath) ? "image/jpeg" : /\.webp\.enc$/i.test(relPath) ? "image/webp" : "image/png";
+  const url = URL.createObjectURL(new Blob([plainBuf], { type: mime }));
+  decryptedImgCache.set(relPath, url);
+  return url;
+}
+
+function hydrateEncryptedImages(container) {
+  const nodes = container.querySelectorAll("[data-enc-img]");
+  nodes.forEach(async (holder) => {
+    const encFile = holder.dataset.encImg;
+    const cap = holder.dataset.encCap || "";
+    if (!encFile || !currentCryptoKey) return;
+    try {
+      const url = await fetchDecryptedImageUrl(`./data/${encFile}`, currentCryptoKey);
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = cap || "研究圖表";
+      img.loading = "lazy";
+      img.addEventListener("click", () => openLightbox(url, cap));
+      holder.innerHTML = "";
+      holder.appendChild(img);
+    } catch {
+      holder.innerHTML = `<div class="chart-loading">⚠ 圖表無法解密載入（可能處於離線且尚未快取）</div>`;
+    }
+  });
+}
+
+function openLightbox(url, caption) {
+  const lb = document.getElementById("lightboxModal");
+  const img = document.getElementById("lightboxImg");
+  const cap = document.getElementById("lightboxCap");
+  if (!lb || !img) return;
+  img.src = url;
+  cap.textContent = caption || "";
+  lb.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+const lbEl = document.getElementById("lightboxModal");
+if (lbEl) {
+  lbEl.addEventListener("click", () => {
+    lbEl.classList.add("hidden");
+    const anyOpen = MODAL_IDS.some((m) => !document.getElementById(m)?.classList.contains("hidden"));
+    document.body.style.overflow = anyOpen ? "hidden" : "";
+  });
+}
+
+function formatMdInline(raw) {
+  let s = esc(raw);
+  // Inline code first so tags inside backticks stay literal
+  const codeSlots = [];
+  s = s.replace(/`([^`]+)`/g, (_, inner) => {
+    codeSlots.push(`<code>${inner}</code>`);
+    return `\u0000CODE${codeSlots.length - 1}\u0000`;
+  });
+  // Markdown links [label](url) -> safe http(s) links only
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+    const clean = safeUrl(url.replace(/&amp;/g, "&"));
+    return clean === "#"
+      ? label
+      : `<a class="source-link" style="padding:1px 6px;font-size:0.9em;" href="${esc(clean)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`;
+  });
+  // Bold & italic
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[\s(（])\*([^*\n]+)\*(?=[\s.,;:!?）)]|$)/g, "$1<em>$2</em>");
+  // Institutional fact-checking tag pills
+  s = s
+    .replace(/【Fact】/g, '<span class="fact-tag fact">Fact</span>')
+    .replace(/【Estimate】/g, '<span class="fact-tag est">Estimate</span>')
+    .replace(/【Forecast】/g, '<span class="fact-tag fcst">Forecast</span>')
+    .replace(/【Inference】/g, '<span class="fact-tag inf">Inference</span>')
+    .replace(/【Opinion】/g, '<span class="fact-tag op">Opinion</span>')
+    .replace(/【Unverified】/g, '<span class="fact-tag unv">Unverified</span>');
+  s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSlots[Number(idx)] || "");
+  return s;
+}
+
+function renderMarkdownSafe(mdText) {
+  const lines = String(mdText || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) { i++; continue; }
+    // Code fence
+    if (trimmed.startsWith("```")) {
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push(`<pre><code>${esc(codeLines.join("\n"))}</code></pre>`);
+      continue;
+    }
+    // Horizontal rule
+    if (/^[-*_]{3,}$/.test(trimmed)) {
+      out.push("<hr />");
+      i++;
+      continue;
+    }
+    // Headings
+    const hm = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (hm) {
+      const lvl = Math.min(4, Math.max(2, hm[1].length));
+      out.push(`<h${lvl}>${formatMdInline(hm[2])}</h${lvl}>`);
+      i++;
+      continue;
+    }
+    // Blockquote
+    if (trimmed.startsWith("> ")) {
+      const q = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        q.push(formatMdInline(lines[i].trim().slice(2)));
+        i++;
+      }
+      out.push(`<blockquote>${q.join("<br />")}</blockquote>`);
+      continue;
+    }
+    // Markdown table
+    if (trimmed.startsWith("|") && i + 1 < lines.length && lines[i + 1].includes("|") && /---/.test(lines[i + 1])) {
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const raw = lines[i].trim().replace(/^\|/, "").replace(/\|$/, "");
+        const cells = raw.split("|").map((c) => c.trim());
+        const isSep = cells.every((c) => /^[-:\s]*$/.test(c));
+        if (!isSep) rows.push(cells);
+        i++;
+      }
+      if (rows.length) {
+        const head = rows[0];
+        const body = rows.slice(1);
+        out.push(
+          `<div class="md-table-wrap"><table class="md-table"><thead><tr>${head.map((c) => `<th>${formatMdInline(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${head.map((_, ci) => `<td>${formatMdInline(r[ci] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+        );
+      }
+      continue;
+    }
+    // Unordered list
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${formatMdInline(lines[i].trim().replace(/^[-*+]\s+/, ""))}</li>`);
+        i++;
+      }
+      out.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+    // Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(`<li>${formatMdInline(lines[i].trim().replace(/^\d+\.\s+/, ""))}</li>`);
+        i++;
+      }
+      out.push(`<ol>${items.join("")}</ol>`);
+      continue;
+    }
+    // Paragraph
+    const pLines = [trimmed];
+    i++;
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,4}\s|>\s|[-*+]\s|\d+\.\s|\||```|[-*_]{3,}$)/.test(lines[i].trim())
+    ) {
+      pLines.push(lines[i].trim());
+      i++;
+    }
+    out.push(`<p>${formatMdInline(pLines.join(" "))}</p>`);
+  }
+  return out.join("\n");
+}
+
+function renderResearchOverview(report) {
+  const meta = report.report_meta || {};
+  const latestDaily = dailyIssues()[0];
+  const backBar = latestDaily
+    ? `<div class="report-back-bar">
+         <button class="chapter-pill-btn" data-open-file="${esc(latestDaily.file)}">← 返回最新日報（${esc(latestDaily.date)}）</button>
+         <button class="chapter-pill-btn" data-open-library="1">📚 切換其他報告</button>
+       </div>`
+    : "";
+
+  const audioHtml = (report.audio_file || report.audio_brief)
+    ? `<div class="audio-bar">
+         <div class="audio-top">
+           <div class="audio-info">
+             <span class="audio-title">🎧 研究報告核心結論語音播報</span>
+             <span class="audio-status" id="audioStatus">${isSpeaking ? `神經網路主播播報中（${speechRate}x）` : (report.audio_file ? "台灣神經網路主播 · 本機加密解密播放" : "本機語音合成")}</span>
+           </div>
+           <div class="audio-actions">
+             <button id="audioSpeedBtn">${speechRate}x</button>
+             <button id="audioPlayBtn" class="btn-accent">${isSpeaking ? "⏸ 暫停" : "▶ 播報"}</button>
+           </div>
+         </div>
+         ${report.audio_file ? `
+           <div class="audio-progress-row">
+             <input type="range" id="audioRange" class="audio-range" min="0" max="100" value="0" />
+             <span class="audio-time" id="audioTime">0:00 / 0:00</span>
+           </div>` : ""}
+       </div>`
+    : "";
+
+  const kpiHtml = (report.key_metrics || []).length
+    ? wrapCollapsibleCard(
+        "res_kpi",
+        "報告關鍵基準與核心指標",
+        `${report.key_metrics.length} 項`,
+        `<div class="market-grid">${report.key_metrics.map((m) => `
+          <div class="ticker">
+            <div class="ticker-label">${esc(m.label)}</div>
+            <div class="ticker-val">${esc(m.value)}</div>
+            ${m.note ? `<div class="ticker-asof">${esc(m.note)}</div>` : ""}
+          </div>`).join("")}</div>`,
+        { defaultOpen: true }
+      )
+    : "";
+
+  const execHtml = (report.executive_summary || []).length
+    ? wrapCollapsibleCard(
+        "res_exec",
+        "研究核心結論速覽",
+        `${report.executive_summary.length} 條`,
+        `<ul class="bullet-list">${report.executive_summary.map((x) => `<li>${formatBulletHtml(x)}</li>`).join("")}</ul>`,
+        { defaultOpen: true }
+      )
+    : "";
+
+  const readId = report.issue_key || report.date;
+  const tocHtml = (report.parts || []).length
+    ? wrapCollapsibleCard(
+        "res_toc",
+        "完整章節目錄（點選直達）",
+        `${meta.chapter_count || (report.parts || []).reduce((a, p) => a + (p.chapters || []).length, 0)} 章`,
+        (report.parts || []).map((part) => `
+          <div class="toc-group-title">${esc(part.name)}（${(part.chapters || []).length} 章）</div>
+          <div class="toc-list">
+            ${(part.chapters || []).map((ch) => `
+              <button class="toc-btn" data-jump-part="${esc(part.id)}" data-jump-ch="${esc(ch.id)}">
+                <span>${esc(ch.title)}</span>
+                <span style="font-size:11px;color:var(--muted);flex-shrink:0;">${isTabRead(readId, part.id) ? "✓" : "→"}</span>
+              </button>
+            `).join("")}
+          </div>
+        `).join(""),
+        { defaultOpen: true }
+      )
+    : "";
+
+  return `
+    ${backBar}
+    <div class="masthead">
+      <div class="issue-meta">RESEARCH REPORT LIBRARY · ${esc(report.date)}</div>
+      <h1>${esc(report.title || "專屬研究報告")}</h1>
+      ${report.subtitle ? `<p class="subtitle">${esc(report.subtitle)}</p>` : ""}
+      <div class="report-meta-pills">
+        ${meta.chapter_count ? `<span class="meta-pill">📑 ${meta.chapter_count} 章</span>` : ""}
+        ${meta.chart_count ? `<span class="meta-pill">📊 ${meta.chart_count} 張加密圖表</span>` : ""}
+        ${meta.total_chars ? `<span class="meta-pill">📝 約 ${Math.round(meta.total_chars / 10000)} 萬字</span>` : ""}
+        ${meta.cutoff_date ? `<span class="meta-pill">基準日 ${esc(meta.cutoff_date)}</span>` : ""}
+        ${(meta.tags || []).map((tg) => `<span class="meta-pill">#${esc(tg)}</span>`).join("")}
+      </div>
+    </div>
+    ${audioHtml}
+    ${kpiHtml}
+    ${execHtml}
+    ${tocHtml}
+  `;
+}
+
+function renderResearchPart(part, report) {
+  const chs = part.chapters || [];
+  const jumpBar = chs.length > 1
+    ? `<div class="chapter-jump-strip">
+         ${chs.map((ch) => `<button class="chapter-pill-btn" data-scroll-ch="${esc(ch.id)}">${esc(ch.short_title || ch.title.slice(0, 14))}</button>`).join("")}
+       </div>`
+    : "";
+  return `
+    <div class="section-banner">
+      <div>
+        <h2>${esc(part.name)}</h2>
+        <span>${esc(report.date)} · 本篇收錄 ${chs.length} 章</span>
+      </div>
+      <div class="section-banner-actions">
+        ${chs.length > 1 ? `
+          <button class="fold-btn" data-fold="expand">▾ 全開</button>
+          <button class="fold-btn" data-fold="collapse">▸ 全收</button>` : ""}
+      </div>
+    </div>
+    ${jumpBar}
+    ${chs.map((ch, idx) => {
+      const saved = isBookmarked(report.date, ch.title);
+      const chartsHtml = (ch.charts || []).map((c) => `
+        <figure class="chart-figure">
+          <div data-enc-img="${esc(c.file)}" data-enc-cap="${esc(c.caption || "")}"><div class="chart-loading">🔐 本機解密高解析圖表中…</div></div>
+          ${c.caption ? `<figcaption class="chart-caption">${esc(c.caption)}（點擊放大）</figcaption>` : ""}
+        </figure>
+      `).join("");
+      return `
+        <details class="card news-item collapsible-news" id="ch-${esc(ch.id)}"${idx === 0 ? " open" : ""}>
+          <summary class="news-summary-head">
+            <div class="item-meta-row">
+              <div class="item-badges">
+                <span class="badge badge-watch">${esc(ch.id)}</span>
+                ${(ch.charts || []).length ? `<span class="badge badge-followup">📊 ${ch.charts.length} 圖表</span>` : ""}
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button class="star-btn ${saved ? "saved" : ""}" data-star-ch-part="${esc(part.id)}" data-star-ch-idx="${idx}" title="收藏本章">
+                  ${saved ? "★ 已收藏" : "☆ 收藏"}
+                </button>
+                <span class="chevron" aria-hidden="true">▾</span>
+              </div>
+            </div>
+            <h3>${esc(ch.title)}</h3>
+            ${ch.preview ? `<p class="news-preview">${esc(ch.preview)}</p>` : ""}
+          </summary>
+          <div class="news-body">
+            <div class="md-content">${renderMarkdownSafe(ch.markdown)}</div>
+            ${chartsHtml}
+          </div>
+        </details>
+      `;
+    }).join("")}
+  `;
+}
+
+function renderResearchGallery(report) {
+  const list = report.all_charts || [];
+  return `
+    <div class="section-banner">
+      <div>
+        <h2>高解析度研究圖表集</h2>
+        <span>共 ${list.length} 張加密圖表 · 點擊任意圖表全螢幕放大檢視</span>
+      </div>
+    </div>
+    ${list.map((c) => `
+      <div class="card" style="padding:14px;">
+        <div class="card-title" style="margin-bottom:8px;">${esc(c.caption || c.file)}</div>
+        <figure class="chart-figure" style="margin:0;">
+          <div data-enc-img="${esc(c.file)}" data-enc-cap="${esc(c.caption || "")}"><div class="chart-loading">🔐 本機解密高解析圖表中…</div></div>
+        </figure>
+      </div>
+    `).join("")}
+  `;
+}
+
 function renderActiveTab() {
   if (!currentReport) return;
   const locReport = getLocalizedReport(currentReport);
@@ -1139,7 +1515,16 @@ function renderActiveTab() {
   const view = document.getElementById("reportView");
   let bodyHtml = "";
   try {
-    if (activeTabId === "overview") {
+    if (locReport.issue_type === "research") {
+      if (activeTabId === "overview") {
+        bodyHtml = renderResearchOverview(locReport);
+      } else if (activeTabId === "charts") {
+        bodyHtml = renderResearchGallery(locReport);
+      } else {
+        const part = (locReport.parts || []).find((p) => p.id === activeTabId);
+        bodyHtml = part ? renderResearchPart(part, locReport) : renderResearchOverview(locReport);
+      }
+    } else if (activeTabId === "overview") {
       bodyHtml = renderOverview(locReport);
     } else if (activeTabId === "weekly") {
       bodyHtml = renderWeeklyRecap(locReport);
@@ -1157,9 +1542,61 @@ function renderActiveTab() {
     ${bodyHtml}
     ${renderPager()}
     <div class="footer-note">
-      v3.4 · ${tr("AES-256-GCM 本機端對端解密 · 支援離線閱讀與左右滑動切換", "AES-256-GCM Local Decryption · Offline & Swipe Ready")} · ${esc(currentReport.generated_at || currentReport.date)}
+      v3.5 · ${tr("AES-256-GCM 本機端對端解密 · 支援研究報告館、離線閱讀與左右滑動切換", "AES-256-GCM Local Decryption · Research Library & Offline Ready")} · ${esc(currentReport.generated_at || currentReport.date)}
     </div>
   `;
+
+  if (locReport.issue_type === "research") {
+    hydrateEncryptedImages(view);
+    view.querySelectorAll("[data-jump-part]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.dataset.jumpPart;
+        const cid = btn.dataset.jumpCh;
+        switchTab(pid);
+        setTimeout(() => {
+          const el = document.getElementById(`ch-${cid}`);
+          if (el) {
+            el.open = true;
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }, 40);
+      });
+    });
+    view.querySelectorAll("[data-scroll-ch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const el = document.getElementById(`ch-${btn.dataset.scrollCh}`);
+        if (el) {
+          el.open = true;
+          el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+    view.querySelectorAll("[data-open-file]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const f = btn.dataset.openFile;
+        document.getElementById("issueSelect").value = f;
+        await loadIssue(f, "overview");
+      });
+    });
+    view.querySelectorAll("[data-open-library]").forEach((btn) => {
+      btn.addEventListener("click", () => openLibraryModal());
+    });
+    view.querySelectorAll("[data-star-ch-part]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const part = (currentReport.parts || []).find((p) => p.id === btn.dataset.starChPart);
+        const ch = part?.chapters?.[Number(btn.dataset.starChIdx)];
+        if (part && ch) {
+          toggleBookmark(currentReport.date, part.id, part.name, {
+            headline: ch.title,
+            summary: ch.preview || String(ch.markdown || "").slice(0, 140),
+            sources: [],
+          });
+        }
+      });
+    });
+  }
 
   view.querySelectorAll("details[data-collapse-id]").forEach((det) => {
     det.addEventListener("toggle", () => {
@@ -1311,9 +1748,23 @@ async function loadAllIssuesForSearch() {
 
 const joinText = (...parts) => parts.flat().filter(Boolean).join(" ");
 
-// Flattens one report into searchable entries: news items, weekly recap, watchlist.
+// Flattens one report into searchable entries: news items, weekly recap, watchlist, and research report chapters.
 function searchEntries(meta, report) {
   const out = [];
+  if (report.issue_type === "research") {
+    for (const part of report.parts || []) {
+      for (const ch of part.chapters || []) {
+        out.push({
+          tabId: part.id,
+          label: `📚 ${part.short_name || part.name}`,
+          title: ch.title,
+          snippet: ch.preview || String(ch.markdown || "").replace(/[#|*`>\n]+/g, " ").slice(0, 120),
+          hay: joinText(report.title, part.name, ch.title, ch.markdown),
+        });
+      }
+    }
+    return out.map((e) => ({ ...e, file: meta.file, date: report.date }));
+  }
   for (const sec of report.sections || []) {
     for (const item of sec.items || []) {
       out.push({
@@ -1408,7 +1859,7 @@ function scheduleSearch(query) {
   searchDebounce = setTimeout(() => runSearch(query), 250);
 }
 
-const MODAL_IDS = ["searchModal", "bookmarksModal", "watchlistModal", "catchupModal", "storyModal"];
+const MODAL_IDS = ["searchModal", "bookmarksModal", "watchlistModal", "catchupModal", "storyModal", "libraryModal"];
 
 function setModalOpen(id, open) {
   const el = document.getElementById(id);
@@ -1471,6 +1922,50 @@ document.getElementById("bookmarksBtn").addEventListener("click", () => {
   renderBookmarksModal();
   setModalOpen("bookmarksModal", true);
 });
+function researchIssues() {
+  return (currentIndex?.issues || []).filter((it) => it.issue_type === "research");
+}
+
+function updateLibraryBadge() {
+  const btn = document.getElementById("libraryBtn");
+  if (!btn) return;
+  const cnt = researchIssues().length;
+  btn.classList.toggle("has-reports", cnt > 0);
+  btn.innerHTML = cnt > 0 ? `📚<span class="lib-count-dot">${cnt}</span>` : "📚";
+}
+
+function openLibraryModal() {
+  const box = document.getElementById("libraryList");
+  const list = researchIssues();
+  if (!list.length) {
+    box.innerHTML = `<div class="card" style="padding:14px;"><p class="subtitle" style="margin:0;">目前報告館尚未收錄自製研究報告。透過 <code>scripts/publish-report.mjs</code> 即可將任何 Markdown／多章節研究報告加密上架至此處閱讀。</p></div>`;
+  } else {
+    const curFile = document.getElementById("issueSelect")?.value || "";
+    box.innerHTML = list.map((it) => `
+      <button class="lib-card ${it.file === curFile ? "active-report" : ""}" data-lib-file="${esc(it.file)}">
+        <div class="search-hit-meta">📚 ${esc(it.date)}${it.chapter_count ? ` · ${it.chapter_count} 章` : ""}${it.chart_count ? ` · ${it.chart_count} 圖表` : ""}${it.file === curFile ? " · 目前閱讀中" : ""}</div>
+        <div class="search-hit-title">${esc(it.title)}</div>
+        ${it.subtitle ? `<div class="search-hit-snip">${esc(it.subtitle)}</div>` : ""}
+        ${(it.tags || []).length ? `<div class="report-meta-pills" style="margin-top:7px;">${it.tags.map((tg) => `<span class="meta-pill">#${esc(tg)}</span>`).join("")}</div>` : ""}
+      </button>
+    `).join("");
+    box.querySelectorAll("[data-lib-file]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const f = btn.dataset.libFile;
+        setModalOpen("libraryModal", false);
+        document.getElementById("issueSelect").value = f;
+        await loadIssue(f, "overview");
+      });
+    });
+  }
+  setModalOpen("libraryModal", true);
+}
+
+const libBtn = document.getElementById("libraryBtn");
+if (libBtn) libBtn.addEventListener("click", openLibraryModal);
+const closeLibBtn = document.getElementById("closeLibraryBtn");
+if (closeLibBtn) closeLibBtn.addEventListener("click", () => setModalOpen("libraryModal", false));
+
 document.getElementById("closeStoryBtn").addEventListener("click", () => setModalOpen("storyModal", false));
 document.getElementById("closeCatchupBtn").addEventListener("click", () => setModalOpen("catchupModal", false));
 document.getElementById("closeBookmarksBtn").addEventListener("click", () => {
@@ -2017,18 +2512,35 @@ async function boot(rawKey) {
     }
 
     const select = document.getElementById("issueSelect");
-    select.innerHTML = (currentIndex.issues || [])
-      .map((it) => `<option value="${esc(it.file)}">${esc(it.date)}${it.issue_type === "deepdive" ? " 專題" : it.has_weekly_recap ? " 週報" : ""}</option>`)
-      .join("");
+    const allIssues = currentIndex.issues || [];
+    const briefs = allIssues.filter((it) => it.issue_type !== "research");
+    const researches = allIssues.filter((it) => it.issue_type === "research");
+    const optHtml = (it) => {
+      if (it.issue_type === "research") {
+        const shortT = String(it.title || "研究報告").slice(0, 14);
+        return `<option value="${esc(it.file)}">📚 ${esc(it.date)} ${esc(shortT)}</option>`;
+      }
+      return `<option value="${esc(it.file)}">${esc(it.date)}${it.issue_type === "deepdive" ? " 專題" : it.has_weekly_recap ? " 週報" : ""}</option>`;
+    };
+    if (researches.length && briefs.length) {
+      select.innerHTML =
+        `<optgroup label="每日日報與專題">${briefs.map(optHtml).join("")}</optgroup>` +
+        `<optgroup label="📚 專屬研究報告館">${researches.map(optHtml).join("")}</optgroup>`;
+    } else {
+      select.innerHTML = allIssues.map(optHtml).join("");
+    }
+    updateLibraryBadge();
 
     stickyHeader.classList.remove("hidden");
-    if (currentIndex.issues && currentIndex.issues.length > 0) {
+    const initialIssue = briefs[0] || allIssues[0];
+    if (initialIssue) {
+      select.value = initialIssue.file;
       let restoreTab = "overview";
       try {
         restoreTab = sessionStorage.getItem("wb_restore_tab") || "overview";
         sessionStorage.removeItem("wb_restore_tab");
       } catch {}
-      await loadIssue(currentIndex.issues[0].file, restoreTab);
+      await loadIssue(initialIssue.file, restoreTab);
     } else {
       loadingView.classList.add("hidden");
       reportView.innerHTML = `<div class="card"><p>目前尚無已發佈的日報。</p></div>`;
