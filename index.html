@@ -74,11 +74,28 @@
       position: sticky;
       top: 0;
       z-index: 30;
-      background: var(--bg);
+      background: color-mix(in srgb, var(--bg) 90%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
     }
+    .read-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: transparent;
+      pointer-events: none;
+    }
+    .read-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--signal);
+      transition: width 0.08s linear;
+    }
     .topbar {
-      padding: calc(env(safe-area-inset-top, 0px) + 22px) 16px 10px;
+      padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 8px;
     }
     .topbar-inner {
       max-width: 780px;
@@ -88,16 +105,27 @@
       justify-content: space-between;
       gap: 8px;
     }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
     .brand {
       display: flex;
       align-items: center;
       gap: 6px;
       font-weight: 800;
-      font-size: 14px;
+      font-size: 13.5px;
       color: var(--text);
-      letter-spacing: 0.08em;
+      letter-spacing: 0.09em;
       white-space: nowrap;
       flex-shrink: 0;
+      background: transparent;
+      border: none;
+      padding: 4px 2px;
+      cursor: pointer;
     }
     .brand-mark {
       width: 8px;
@@ -107,7 +135,7 @@
       flex-shrink: 0;
     }
     .offline-pill {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
       color: var(--signal);
       background: var(--signal-soft);
@@ -118,44 +146,46 @@
     .controls {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
       flex-wrap: nowrap;
-      min-width: 0;
+      flex-shrink: 0;
     }
-    .controls select {
-      height: 29px;
-      padding: 0 5px;
-      font-size: 11.5px;
-      font-weight: 600;
-      max-width: 102px;
+    #issueSelect {
+      height: 36px;
+      padding: 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+      min-width: 108px;
+      max-width: 126px;
+      flex: 0 1 124px;
+      border-radius: 10px;
     }
     .controls button {
-      width: 29px;
-      height: 29px;
+      width: 36px;
+      height: 36px;
       padding: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 12.5px;
+      font-size: 14px;
       font-weight: 700;
       line-height: 1;
       flex-shrink: 0;
+      border-radius: 10px;
+      transition: background 0.15s, border-color 0.15s, transform 0.12s;
     }
-    .controls #langBtn {
+    .controls #libraryBtn {
+      position: relative;
       width: auto;
-      min-width: 30px;
-      padding: 0 6px;
-      font-size: 11px;
+      min-width: 40px;
+      padding: 0 9px;
+      font-size: 13.5px;
       font-weight: 800;
-      letter-spacing: 0.03em;
+      gap: 4px;
     }
-    .controls #langBtn.en-active {
-      background: var(--accent);
-      color: #fff;
-      border-color: var(--accent);
-    }
-    [data-theme="dark"] .controls #langBtn.en-active {
-      color: #0b1120;
+    .controls #settingsBtn {
+      font-size: 13px;
+      letter-spacing: -0.02em;
     }
     select, button {
       font: inherit;
@@ -172,6 +202,7 @@
       max-width: 780px;
       margin: 0 auto;
       padding: 0 10px;
+      position: relative;
     }
     .tabbar {
       display: flex;
@@ -179,6 +210,9 @@
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
+      padding-right: 22px;
+      -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+      mask-image: linear-gradient(to right, #000 88%, transparent 100%);
     }
     .tabbar::-webkit-scrollbar { display: none; }
     .tab-btn {
@@ -358,9 +392,14 @@
     }
     .ticker {
       background: var(--surface-2);
-      border-radius: 10px;
+      border-radius: 11px;
       padding: 10px 12px;
+      border-left: 3px solid var(--border);
+      font-variant-numeric: tabular-nums;
     }
+    .ticker.dir-up { border-left-color: var(--up); }
+    .ticker.dir-down { border-left-color: var(--down); }
+    .ticker.dir-flat { border-left-color: var(--accent); }
     .ticker-label {
       font-size: 12px;
       color: var(--muted);
@@ -1183,14 +1222,6 @@
       color: var(--muted);
     }
     /* Research Report Library & Long-form Markdown Reader (v3.5) */
-    .controls #libraryBtn {
-      position: relative;
-      width: auto;
-      padding: 0 7px;
-      font-size: 11.5px;
-      font-weight: 800;
-      gap: 3px;
-    }
     .controls #libraryBtn.has-reports {
       border-color: var(--accent);
       color: var(--accent);
@@ -1302,39 +1333,236 @@
       border-top: 1px solid var(--border);
       margin: 14px 0;
     }
+    .md-table-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 12px 0 4px;
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .table-expand-btn {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      white-space: nowrap;
+    }
     .md-table-wrap {
       width: 100%;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
-      margin: 10px 0 14px;
+      touch-action: pan-x pan-y;
+      overscroll-behavior-x: contain;
+      margin: 0 0 14px;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 11px;
+      background: var(--surface);
+      position: relative;
     }
     .md-table {
       width: 100%;
-      border-collapse: collapse;
+      border-collapse: separate;
+      border-spacing: 0;
       font-size: 12.5px;
       line-height: 1.45;
-      min-width: 460px;
+      font-variant-numeric: tabular-nums;
     }
     .md-table th {
       background: var(--accent);
       color: #fff;
       font-weight: 700;
       text-align: left;
-      padding: 7px 9px;
+      padding: 8px 10px;
       white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 2;
     }
     [data-theme="dark"] .md-table th {
       color: #0b1120;
     }
     .md-table td {
-      padding: 7px 9px;
+      padding: 7.5px 10px;
       border-top: 1px solid var(--border);
       vertical-align: top;
+      background: var(--surface);
     }
     .md-table tr:nth-child(even) td {
-      background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+      background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+    }
+    .md-table th:first-child,
+    .md-table td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 3;
+      box-shadow: 2px 0 6px -3px rgba(16, 35, 71, 0.16);
+      font-weight: 700;
+      white-space: nowrap;
+      max-width: 128px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .md-table th:first-child {
+      z-index: 4;
+    }
+    .md-table td.num-cell {
+      white-space: nowrap;
+      text-align: right;
+    }
+    .md-table td.code-cell {
+      white-space: nowrap;
+    }
+    .chapter-jump-strip {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      gap: 6px;
+      margin-bottom: 12px;
+      padding: 2px 2px 4px;
+      touch-action: pan-x;
+    }
+    .chapter-jump-strip::-webkit-scrollbar { display: none; }
+    .chapter-pill-btn {
+      flex: 0 0 auto;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .report-editorial-meta {
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 7px;
+    }
+    /* Settings Sheet & Segmented Controls (v4.0) */
+    .setting-row {
+      margin-bottom: 16px;
+    }
+    .setting-label {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 7px;
+      text-transform: uppercase;
+    }
+    .seg-group {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 4px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      height: 36px;
+      border: none;
+      background: transparent;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+    .floating-dock {
+      position: fixed;
+      right: 16px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .float-pill {
+      pointer-events: auto;
+      height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      font-size: 12.5px;
+      font-weight: 800;
+      box-shadow: 0 6px 20px rgba(16, 35, 71, 0.25);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    [data-theme="dark"] .float-pill { color: #0b1120; }
+    .float-pill.secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+    .table-modal-sheet {
+      max-width: 96vw !important;
+      width: 96vw !important;
+      height: auto !important;
+      max-height: 90dvh !important;
+      border-radius: 16px;
+      margin: auto 0;
+      padding: 16px !important;
+    }
+    .table-modal-hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin: -4px 0 10px;
+      flex-shrink: 0;
+    }
+    .table-modal-body {
+      flex: 1;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .table-modal-body .md-table-wrap {
+      border: none;
+      margin: 0;
+      border-radius: 0;
+      overflow: visible;
+    }
+    .table-modal-body .md-table th:first-child,
+    .table-modal-body .md-table td:first-child {
+      max-width: 220px;
+    }
+    .fold-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 0 0 10px;
+    }
+    .read-stats-pill {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
     }
     .fact-tag {
       display: inline-block;
@@ -1379,21 +1607,6 @@
       padding: 28px 12px;
       font-size: 12.5px;
       color: var(--muted);
-    }
-    .chapter-jump-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 12px;
-    }
-    .chapter-pill-btn {
-      font-size: 12px;
-      font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--text);
     }
     .toc-group-title {
       font-size: 12px;
@@ -1470,26 +1683,26 @@
   <div class="sticky-header hidden" id="stickyHeader">
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand">
-          <span class="brand-mark"></span>
-          <span>BRIEF</span>
-          <span class="offline-pill hidden" id="offlinePill">離線</span>
+        <div class="topbar-left">
+          <button class="brand" id="brandHomeBtn" title="回到總覽">
+            <span class="brand-mark"></span>
+            <span>BRIEF</span>
+            <span class="offline-pill hidden" id="offlinePill">離線</span>
+          </button>
+          <select id="issueSelect" aria-label="選擇期數"></select>
         </div>
         <div class="controls">
-          <select id="issueSelect" aria-label="選擇期數"></select>
           <button id="libraryBtn" title="研究報告館" aria-label="研究報告館">📚</button>
-          <button id="langBtn" title="切換英文 / Switch Language" aria-label="Switch Language">EN</button>
-          <button id="searchBtn" title="歷史全文搜尋" aria-label="歷史全文搜尋"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+          <button id="searchBtn" title="歷史全文搜尋" aria-label="歷史全文搜尋"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
           <button id="bookmarksBtn" title="我的收藏" aria-label="我的收藏">★</button>
-          <button id="fontBtn" title="調整字體大小">A</button>
-          <button id="themeBtn" title="切換深淺色">◐</button>
-          <button id="refreshBtn" title="重新整理">↻</button>
+          <button id="settingsBtn" title="閱讀與外觀設定" aria-label="閱讀與外觀設定">Aa</button>
         </div>
       </div>
     </header>
     <div class="tabbar-wrap">
       <nav class="tabbar" id="tabbar" role="tablist" aria-label="主題分頁"></nav>
     </div>
+    <div class="read-progress-track"><div class="read-progress-bar" id="readProgressBar"></div></div>
   </div>
 
   <main class="container" id="swipeArea">
@@ -1619,6 +1832,64 @@
     </div>
   </div>
 
+  <!-- Reader Settings Sheet (v4.0) -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3>⚙ 閱讀與外觀設定</h3>
+        <button id="closeSettingsBtn">✕</button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">字體大小</div>
+        <div class="seg-group" id="fontSeg">
+          <button class="seg-btn" data-set-font="md">標準 A</button>
+          <button class="seg-btn" data-set-font="lg">大 A+</button>
+          <button class="seg-btn" data-set-font="xl">特大 A++</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">外觀主題</div>
+        <div class="seg-group" id="themeSeg">
+          <button class="seg-btn" data-set-theme="light">☀ 淺色紙張</button>
+          <button class="seg-btn" data-set-theme="dark">☾ 深色夜讀</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">介面與日報語言</div>
+        <div class="seg-group" id="langSeg">
+          <button class="seg-btn" data-set-lang="zh">繁體中文</button>
+          <button class="seg-btn" data-set-lang="en">English</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">左右滑動切換分頁（表格內會自動鎖定）</div>
+        <div class="seg-group" id="swipeSeg">
+          <button class="seg-btn" data-set-swipe="on">開啟滑動切頁</button>
+          <button class="seg-btn" data-set-swipe="off">關閉（僅點分頁）</button>
+        </div>
+      </div>
+      <button id="refreshBtn" class="btn-primary" style="margin-top:6px;">↻ 重新載入最新版本與快取</button>
+    </div>
+  </div>
+
+  <!-- Fullscreen Wide Table Viewer Modal -->
+  <div id="tableModal" class="modal-backdrop hidden" style="padding:12px;align-items:center;">
+    <div class="modal-sheet table-modal-sheet">
+      <div class="modal-head">
+        <h3 id="tableModalTitle">完整數據表格檢視</h3>
+        <button id="closeTableModalBtn">✕</button>
+      </div>
+      <div class="table-modal-hint">↔ 可自由左右及上下滑動檢視全部欄位（首欄與表頭已鎖定）</div>
+      <div id="tableModalBody" class="table-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Floating Mini Audio & Back-to-Top Dock -->
+  <div class="floating-dock">
+    <button id="miniAudioBtn" class="float-pill hidden" aria-label="語音播報控制">🎧 播報中 · ⏸</button>
+    <button id="backToTopBtn" class="float-pill secondary hidden" aria-label="回到頂部">↑ 頂部</button>
+  </div>
+
   <!-- Image Lightbox Modal -->
   <div id="lightboxModal" class="lightbox-backdrop hidden">
     <img id="lightboxImg" alt="圖表預覽" />
@@ -1627,6 +1898,6 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=17"></script>
+  <script src="./app.js?v=18"></script>
 </body>
 </html>

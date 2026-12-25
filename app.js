@@ -5,6 +5,11 @@ const READ_KEY = "wb_read_v1";
 const BOOKMARKS_KEY = "wb_bookmarks_v1";
 const LANG_KEY = "wb_lang_v1";
 const COLLAPSE_KEY = "wb_collapse_v1";
+const SWIPE_KEY = "wb_swipe_v1";
+
+function isSwipeEnabled() {
+  return localStorage.getItem(SWIPE_KEY) !== "off";
+}
 
 function getCollapsePrefs() {
   try { return JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "{}"); } catch { return {}; }
@@ -214,7 +219,7 @@ window.addEventListener("online", updateOnlineBadge);
 window.addEventListener("offline", updateOnlineBadge);
 updateOnlineBadge();
 
-// Theme
+// Theme, Language, Font & Swipe Settings (v4.0 Settings Sheet)
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -223,50 +228,142 @@ function applyTheme(theme) {
 const savedTheme = localStorage.getItem(THEME_KEY) ||
   (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 applyTheme(savedTheme);
-document.getElementById("themeBtn").addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  localStorage.setItem(THEME_KEY, next);
-  applyTheme(next);
-});
 
-// Language toggle
-function applyLangBtn() {
-  const btn = document.getElementById("langBtn");
-  if (!btn) return;
-  btn.textContent = currentLang === "en" ? "中" : "EN";
-  btn.classList.toggle("en-active", currentLang === "en");
+function applyLangState() {
   document.documentElement.lang = currentLang === "en" ? "en" : "zh-Hant";
 }
-applyLangBtn();
-document.getElementById("langBtn").addEventListener("click", () => {
-  stopSpeech();
-  activeAudioFile = "";
-  currentLang = currentLang === "en" ? "zh" : "en";
-  localStorage.setItem(LANG_KEY, currentLang);
-  applyLangBtn();
-  if (currentReport) {
-    currentTabs = buildTabs(getLocalizedReport(currentReport));
-    renderActiveTab();
-  }
-  showToast(currentLang === "en" ? "Switched to English" : "已切換為繁體中文");
-});
+applyLangState();
 
-// Font size
-const FONT_STEPS = ["md", "lg", "xl"];
-const FONT_LABELS = { md: "A", lg: "A+", xl: "A++" };
 function applyFont(sz) {
   document.documentElement.setAttribute("data-font", sz);
-  document.getElementById("fontBtn").textContent = FONT_LABELS[sz] || "A";
 }
 let currentFont = localStorage.getItem(FONT_KEY) || "md";
 applyFont(currentFont);
-document.getElementById("fontBtn").addEventListener("click", () => {
-  const next = FONT_STEPS[(FONT_STEPS.indexOf(currentFont) + 1) % FONT_STEPS.length];
-  currentFont = next;
-  localStorage.setItem(FONT_KEY, next);
-  applyFont(next);
-  showToast(next === "md" ? "字體：標準" : next === "lg" ? "字體：大" : "字體：特大");
+
+function syncSettingsUi() {
+  const curTheme = document.documentElement.getAttribute("data-theme") || "light";
+  const curSwipe = isSwipeEnabled() ? "on" : "off";
+  document.querySelectorAll("[data-set-font]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.setFont === currentFont);
+  });
+  document.querySelectorAll("[data-set-theme]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.setTheme === curTheme);
+  });
+  document.querySelectorAll("[data-set-lang]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.setLang === currentLang);
+  });
+  document.querySelectorAll("[data-set-swipe]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.setSwipe === curSwipe);
+  });
+}
+
+document.querySelectorAll("[data-set-font]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const next = btn.dataset.setFont;
+    currentFont = next;
+    localStorage.setItem(FONT_KEY, next);
+    applyFont(next);
+    syncSettingsUi();
+    showToast(next === "md" ? "字體：標準" : next === "lg" ? "字體：大" : "字體：特大");
+  });
 });
+
+document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const next = btn.dataset.setTheme;
+    localStorage.setItem(THEME_KEY, next);
+    applyTheme(next);
+    syncSettingsUi();
+    showToast(next === "dark" ? "已切換為深色夜讀模式" : "已切換為淺色紙張模式");
+  });
+});
+
+document.querySelectorAll("[data-set-lang]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const next = btn.dataset.setLang;
+    if (next === currentLang) return;
+    stopSpeech();
+    activeAudioFile = "";
+    currentLang = next;
+    localStorage.setItem(LANG_KEY, currentLang);
+    applyLangState();
+    syncSettingsUi();
+    if (currentReport) {
+      currentTabs = buildTabs(getLocalizedReport(currentReport));
+      renderActiveTab();
+    }
+    showToast(currentLang === "en" ? "Switched to English" : "已切換為繁體中文");
+  });
+});
+
+document.querySelectorAll("[data-set-swipe]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const next = btn.dataset.setSwipe;
+    localStorage.setItem(SWIPE_KEY, next);
+    syncSettingsUi();
+    showToast(next === "on" ? "已開啟左右滑動切換分頁（表格內自動鎖定）" : "已關閉左右滑動切換分頁");
+  });
+});
+
+const brandHomeBtn = document.getElementById("brandHomeBtn");
+if (brandHomeBtn) {
+  brandHomeBtn.addEventListener("click", () => {
+    if (currentReport) {
+      switchTab("overview");
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+function updateReadProgress() {
+  const bar = document.getElementById("readProgressBar");
+  const topBtn = document.getElementById("backToTopBtn");
+  const docH = document.documentElement.scrollHeight - window.innerHeight;
+  const y = window.scrollY || 0;
+  const pct = docH > 20 ? Math.min(100, Math.max(0, (y / docH) * 100)) : 0;
+  if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+  if (topBtn) topBtn.classList.toggle("hidden", y < 480);
+}
+
+let scrollTick = false;
+window.addEventListener("scroll", () => {
+  if (scrollTick) return;
+  scrollTick = true;
+  requestAnimationFrame(() => {
+    scrollTick = false;
+    updateReadProgress();
+    syncFloatingAudio();
+  });
+}, { passive: true });
+
+const backToTopBtn = document.getElementById("backToTopBtn");
+if (backToTopBtn) {
+  backToTopBtn.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+function syncFloatingAudio() {
+  const mini = document.getElementById("miniAudioBtn");
+  if (!mini) return;
+  if (!isSpeaking) {
+    mini.classList.add("hidden");
+    return;
+  }
+  const playBtn = document.getElementById("audioPlayBtn");
+  let inlineVisible = false;
+  if (playBtn) {
+    const r = playBtn.getBoundingClientRect();
+    inlineVisible = r.bottom > 70 && r.top < window.innerHeight;
+  }
+  mini.classList.toggle("hidden", inlineVisible);
+  mini.textContent = tr(`🎧 播報中 (${speechRate}x) · ⏸`, `🎧 Playing (${speechRate}x) · ⏸`);
+}
+
+const miniAudioBtn = document.getElementById("miniAudioBtn");
+if (miniAudioBtn) {
+  miniAudioBtn.addEventListener("click", toggleSpeech);
+}
 
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -498,6 +595,7 @@ function updateAudioUi(statusText) {
   const st = document.getElementById("audioStatus");
   if (btn) btn.textContent = isSpeaking ? tr("⏸ 暫停", "⏸ Pause") : tr("▶ 播報", "▶ Play");
   if (st && statusText) st.textContent = statusText;
+  syncFloatingAudio();
 }
 
 function syncAudioProgress() {
@@ -719,7 +817,7 @@ function renderOverview(report) {
 
   const snapList = report.market_snapshot || [];
   const renderTicker = (m) => `
-    <div class="ticker">
+    <div class="ticker dir-${esc(m.direction || "flat")}">
       <div class="ticker-label">${esc(m.label)}</div>
       <div class="ticker-val">${esc(m.value)}</div>
       <div class="ticker-chg ${esc(m.direction || "flat")}">${esc(m.change || "")}</div>
@@ -842,10 +940,16 @@ function renderOverview(report) {
       )
     : "";
 
+  const readId = report.issue_key || report.date;
+  const sectionTabs = currentTabs.filter((t) => t.id !== "overview");
+  const readCount = sectionTabs.filter((t) => isTabRead(readId, t.id)).length;
   const foldToolbar = `
     <div class="fold-toolbar">
-      <button class="fold-btn" data-fold="expand">▾ ${tr("全部展開", "Expand All")}</button>
-      <button class="fold-btn" data-fold="collapse">▸ ${tr("全部收合", "Collapse All")}</button>
+      <span class="read-stats-pill">${tr(`閱讀進度 ${readCount}/${sectionTabs.length} 主題`, `Progress ${readCount}/${sectionTabs.length} tabs`)}</span>
+      <div style="display:flex;gap:6px;">
+        <button class="fold-btn" data-fold="expand">▾ ${tr("全部展開", "Expand All")}</button>
+        <button class="fold-btn" data-fold="collapse">▸ ${tr("全部收合", "Collapse All")}</button>
+      </div>
     </div>
   `;
 
@@ -1234,10 +1338,24 @@ function formatMdInline(raw) {
   return s;
 }
 
+function classifyTableCell(raw, colIdx) {
+  if (colIdx === 0) return "";
+  const plain = String(raw || "").replace(/\*\*|`|【[^】]+】/g, "").trim();
+  if (!plain || plain.length > 22) return "";
+  if (/^[+-]?[$¥€£]*(?:NT\$|US\$)?[\d,]+(?:\.\d+)?(?:\s*(?:%|bps|x|X|B|M|K|T|億|萬|兆|倍|年|月|天|季|元|GW|MW|nm))?(?:[-~–—+][\d,.%xXBMKT億萬年]+)?$/.test(plain)) {
+    return ' class="num-cell"';
+  }
+  if (/^(?:Stage\s*\d(?:\.\d)?|TRL\s*\d(?:\s*[-–]\s*\d)?|Tier\s*\d|[A-Z]{1,6}|[0-9]{4}(?:\.[A-Z]{2,3})?|Strong Buy|Buy|Hold|Watchlist|Sell|Avoid|[SABCDE]|N\/A|[0-9]+\/[0-9]+)$/.test(plain)) {
+    return ' class="code-cell"';
+  }
+  return "";
+}
+
 function renderMarkdownSafe(mdText) {
   const lines = String(mdText || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
   let i = 0;
+  let lastHeading = "完整數據表格檢視";
   while (i < lines.length) {
     const line = lines[i];
     const trimmed = line.trim();
@@ -1251,7 +1369,7 @@ function renderMarkdownSafe(mdText) {
         i++;
       }
       if (i < lines.length) i++;
-      out.push(`<pre><code>${esc(codeLines.join("\n"))}</code></pre>`);
+      out.push(`<pre data-no-swipe="1"><code>${esc(codeLines.join("\n"))}</code></pre>`);
       continue;
     }
     // Horizontal rule
@@ -1264,6 +1382,7 @@ function renderMarkdownSafe(mdText) {
     const hm = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (hm) {
       const lvl = Math.min(4, Math.max(2, hm[1].length));
+      lastHeading = hm[2].replace(/\*\*|`|【[^】]+】/g, "").trim();
       out.push(`<h${lvl}>${formatMdInline(hm[2])}</h${lvl}>`);
       i++;
       continue;
@@ -1292,7 +1411,8 @@ function renderMarkdownSafe(mdText) {
         const head = rows[0];
         const body = rows.slice(1);
         out.push(
-          `<div class="md-table-wrap"><table class="md-table"><thead><tr>${head.map((c) => `<th>${formatMdInline(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${head.map((_, ci) => `<td>${formatMdInline(r[ci] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+          `<div class="md-table-bar"><span>↔ 左右滑動看完整欄位（共 ${head.length} 欄 · 首欄鎖定）</span><button type="button" class="table-expand-btn" data-expand-table="1" data-table-title="${esc(lastHeading)}">⤢ 放大檢視</button></div>` +
+          `<div class="md-table-wrap" data-no-swipe="1"><table class="md-table"><thead><tr>${head.map((c) => `<th>${formatMdInline(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${head.map((_, ci) => `<td${classifyTableCell(r[ci], ci)}>${formatMdInline(r[ci] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
         );
       }
       continue;
@@ -1409,19 +1529,21 @@ function renderResearchOverview(report) {
       )
     : "";
 
+  const statBits = [
+    meta.chapter_count ? `📑 ${meta.chapter_count} 章` : "",
+    meta.chart_count ? `📊 ${meta.chart_count} 圖表` : "",
+    meta.total_chars ? `📝 約 ${Math.round(meta.total_chars / 10000)} 萬字` : "",
+    meta.cutoff_date ? `📅 ${meta.cutoff_date}` : "",
+  ].filter(Boolean);
+
   return `
     ${backBar}
     <div class="masthead">
       <div class="issue-meta">RESEARCH REPORT LIBRARY · ${esc(report.date)}</div>
       <h1>${esc(report.title || "專屬研究報告")}</h1>
       ${report.subtitle ? `<p class="subtitle">${esc(report.subtitle)}</p>` : ""}
-      <div class="report-meta-pills">
-        ${meta.chapter_count ? `<span class="meta-pill">📑 ${meta.chapter_count} 章</span>` : ""}
-        ${meta.chart_count ? `<span class="meta-pill">📊 ${meta.chart_count} 張加密圖表</span>` : ""}
-        ${meta.total_chars ? `<span class="meta-pill">📝 約 ${Math.round(meta.total_chars / 10000)} 萬字</span>` : ""}
-        ${meta.cutoff_date ? `<span class="meta-pill">基準日 ${esc(meta.cutoff_date)}</span>` : ""}
-        ${(meta.tags || []).map((tg) => `<span class="meta-pill">#${esc(tg)}</span>`).join("")}
-      </div>
+      ${statBits.length ? `<div class="report-editorial-meta">${statBits.map((b) => `<span>${esc(b)}</span>`).join("<span>·</span>")}</div>` : ""}
+      ${(meta.tags || []).length ? `<div class="report-meta-pills" style="margin-top:8px;">${meta.tags.map((tg) => `<span class="meta-pill">#${esc(tg)}</span>`).join("")}</div>` : ""}
     </div>
     ${audioHtml}
     ${kpiHtml}
@@ -1433,7 +1555,7 @@ function renderResearchOverview(report) {
 function renderResearchPart(part, report) {
   const chs = part.chapters || [];
   const jumpBar = chs.length > 1
-    ? `<div class="chapter-jump-strip">
+    ? `<div class="chapter-jump-strip" data-no-swipe="1">
          ${chs.map((ch) => `<button class="chapter-pill-btn" data-scroll-ch="${esc(ch.id)}">${esc(ch.short_title || ch.title.slice(0, 14))}</button>`).join("")}
        </div>`
     : "";
@@ -1542,9 +1664,38 @@ function renderActiveTab() {
     ${bodyHtml}
     ${renderPager()}
     <div class="footer-note">
-      v3.5 · ${tr("AES-256-GCM 本機端對端解密 · 支援研究報告館、離線閱讀與左右滑動切換", "AES-256-GCM Local Decryption · Research Library & Offline Ready")} · ${esc(currentReport.generated_at || currentReport.date)}
+      v4.0 · ${tr("AES-256-GCM 本機端對端解密 · 支援研究報告館、表格獨立滑動鎖定與離線閱讀", "AES-256-GCM Local Decryption · Research Library, Table Gesture Guard & Offline Ready")} · ${esc(currentReport.generated_at || currentReport.date)}
     </div>
   `;
+
+  // Prevent horizontal scrolling inside tables, code blocks, and chapter rails from triggering tab swipe
+  view.querySelectorAll(".md-table-wrap, .chapter-jump-strip, pre").forEach((el) => {
+    el.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+    el.addEventListener("touchmove", (e) => e.stopPropagation(), { passive: true });
+    el.addEventListener("touchend", (e) => e.stopPropagation(), { passive: true });
+  });
+
+  // Fullscreen wide table modal trigger
+  view.querySelectorAll("[data-expand-table]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const bar = btn.closest(".md-table-bar");
+      const wrap = bar?.nextElementSibling;
+      if (!wrap || !wrap.classList.contains("md-table-wrap")) return;
+      const titleEl = document.getElementById("tableModalTitle");
+      const bodyEl = document.getElementById("tableModalBody");
+      if (titleEl) titleEl.textContent = btn.dataset.tableTitle || "完整數據表格檢視";
+      if (bodyEl) {
+        bodyEl.innerHTML = "";
+        bodyEl.appendChild(wrap.cloneNode(true));
+        bodyEl.scrollTop = 0;
+        bodyEl.scrollLeft = 0;
+      }
+      setModalOpen("tableModal", true);
+    });
+  });
+
+  updateReadProgress();
+  syncFloatingAudio();
 
   if (locReport.issue_type === "research") {
     hydrateEncryptedImages(view);
@@ -1683,20 +1834,41 @@ function switchTab(tabId) {
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
-// Touch swipe left/right between tabs
+// Touch swipe left/right between tabs (with multi-layer horizontal scroll conflict guard)
 let touchStartX = 0;
 let touchStartY = 0;
+let swipeIgnored = false;
 const swipeArea = document.getElementById("swipeArea");
+const NO_SWIPE_SELECTOR = ".md-table-wrap, .md-table, pre, .tabbar, .chapter-jump-strip, .audio-range, .chart-figure, input, select, textarea, [data-no-swipe]";
+
+function shouldIgnoreSwipe(target) {
+  if (!isSwipeEnabled()) return true;
+  let el = target instanceof Element ? target : target?.parentElement;
+  while (el && el !== swipeArea && el !== document.body) {
+    if (el.matches && el.matches(NO_SWIPE_SELECTOR)) return true;
+    if (el.scrollWidth > el.clientWidth + 4) {
+      const ox = getComputedStyle(el).overflowX;
+      if (ox === "auto" || ox === "scroll") return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
 swipeArea.addEventListener("touchstart", (e) => {
-  if (e.touches.length !== 1) return;
+  if (e.touches.length !== 1) {
+    swipeIgnored = true;
+    return;
+  }
+  swipeIgnored = shouldIgnoreSwipe(e.target);
   touchStartX = e.touches[0].clientX;
   touchStartY = e.touches[0].clientY;
 }, { passive: true });
 swipeArea.addEventListener("touchend", (e) => {
-  if (!currentReport || e.changedTouches.length !== 1) return;
+  if (swipeIgnored || !currentReport || e.changedTouches.length !== 1) return;
   const dx = e.changedTouches[0].clientX - touchStartX;
   const dy = e.changedTouches[0].clientY - touchStartY;
-  if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+  if (Math.abs(dx) > 72 && Math.abs(dx) > Math.abs(dy) * 1.8) {
     const idx = currentTabs.findIndex((t) => t.id === activeTabId);
     if (dx < 0 && idx < currentTabs.length - 1) switchTab(currentTabs[idx + 1].id);
     if (dx > 0 && idx > 0) switchTab(currentTabs[idx - 1].id);
@@ -1859,23 +2031,56 @@ function scheduleSearch(query) {
   searchDebounce = setTimeout(() => runSearch(query), 250);
 }
 
-const MODAL_IDS = ["searchModal", "bookmarksModal", "watchlistModal", "catchupModal", "storyModal", "libraryModal"];
+const MODAL_IDS = ["searchModal", "bookmarksModal", "watchlistModal", "catchupModal", "storyModal", "libraryModal", "settingsModal", "tableModal"];
 
 function setModalOpen(id, open) {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.toggle("hidden", !open);
   const anyOpen = MODAL_IDS.some(
-    (m) => !document.getElementById(m).classList.contains("hidden")
+    (m) => {
+      const node = document.getElementById(m);
+      return node && !node.classList.contains("hidden");
+    }
   );
   document.body.style.overflow = anyOpen ? "hidden" : "";
 }
 
 MODAL_IDS.forEach((id) => {
-  document.getElementById(id).addEventListener("click", (e) => {
-    if (e.target.id === id) setModalOpen(id, false);
-  });
+  const node = document.getElementById(id);
+  if (node) {
+    node.addEventListener("click", (e) => {
+      if (e.target.id === id) setModalOpen(id, false);
+    });
+  }
 });
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    MODAL_IDS.forEach((id) => setModalOpen(id, false));
+    const lb = document.getElementById("lightboxModal");
+    if (lb && !lb.classList.contains("hidden")) {
+      lb.classList.add("hidden");
+      document.body.style.overflow = "";
+    }
+  }
+});
+
+const settingsBtn = document.getElementById("settingsBtn");
+if (settingsBtn) {
+  settingsBtn.addEventListener("click", () => {
+    syncSettingsUi();
+    setModalOpen("settingsModal", true);
+  });
+}
+const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+if (closeSettingsBtn) {
+  closeSettingsBtn.addEventListener("click", () => setModalOpen("settingsModal", false));
+}
+const closeTableModalBtn = document.getElementById("closeTableModalBtn");
+if (closeTableModalBtn) {
+  closeTableModalBtn.addEventListener("click", () => setModalOpen("tableModal", false));
+}
 
 document.getElementById("searchBtn").addEventListener("click", () => {
   setModalOpen("searchModal", true);
